@@ -825,3 +825,102 @@ describe("LayerControlEntry component test", () => {
   });
 });
 
+
+describe("LayerControlEntry feature labels toggle", () => {
+  // Map stand-in that remembers layout visibility, so the label sync can read it back.
+  const makeLabelledMap = () => {
+    const visibility = { id: "visible", "id-label": "visible" };
+    return {
+      getLayer: jest.fn((id) => (id in visibility ? { id } : undefined)),
+      getPaintProperty: mockGetPaintProperty,
+      setPaintProperty: jest.fn(),
+      getLayoutProperty: jest.fn((id, prop) => (prop === "visibility" ? visibility[id] : undefined)),
+      setLayoutProperty: jest.fn((id, prop, value) => {
+        if (prop === "visibility") visibility[id] = value;
+      }),
+      getZoom: jest.fn(() => 14),
+      querySourceFeatures: jest.fn(() => []),
+      addLayer: jest.fn(),
+    };
+  };
+
+  const renderEntry = ({ layerState = {}, dispatch = jest.fn(), map = makeLabelledMap() } = {}) => {
+    const state = { ...props.state, layers: { id: layerState } };
+    render(
+      <MapContext.Provider value={{ state, dispatch }}>
+        <PageContext.Provider value={mockPageContext}>
+          <AppContext.Provider value={mockAppContexte}>
+            <LayerControlEntry {...props} maps={[map]} state={state} />
+          </AppContext.Provider>
+        </PageContext.Provider>
+      </MapContext.Provider>
+    );
+    return { dispatch, map };
+  };
+
+  it("shows a ticked Show labels checkbox for labelled layers", () => {
+    renderEntry({ layerState: { shouldHaveLabel: true, labelsVisible: true } });
+    const checkbox = screen.getByLabelText("Show labels");
+    expect(checkbox).toBeInTheDocument();
+    expect(checkbox).toBeChecked();
+  });
+
+  it("reflects labels being turned off", () => {
+    renderEntry({ layerState: { shouldHaveLabel: true, labelsVisible: false } });
+    expect(screen.getByLabelText("Show labels")).not.toBeChecked();
+  });
+
+  it("falls back to labelsVisibleByDefault", () => {
+    renderEntry({ layerState: { shouldHaveLabel: true, labelsVisibleByDefault: false } });
+    expect(screen.getByLabelText("Show labels")).not.toBeChecked();
+  });
+
+  it("doesn't show the checkbox for layers without labels", () => {
+    renderEntry({ layerState: {} });
+    expect(screen.queryByLabelText("Show labels")).not.toBeInTheDocument();
+  });
+
+  it("doesn't show the checkbox when switchableLabels is false", () => {
+    renderEntry({ layerState: { shouldHaveLabel: true, switchableLabels: false } });
+    expect(screen.queryByLabelText("Show labels")).not.toBeInTheDocument();
+  });
+
+  it("dispatches the new setting when the checkbox changes", () => {
+    const { dispatch } = renderEntry({
+      layerState: { shouldHaveLabel: true, labelsVisible: true },
+    });
+    fireEvent.click(screen.getByLabelText("Show labels"));
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "UPDATE_LAYER_LABELS_VISIBLE",
+      payload: { layerName: "id", labelsVisible: false },
+    });
+  });
+
+  it("hides labels with the layer, and doesn't bring them back if labels are off", () => {
+    const { map } = renderEntry({
+      layerState: { shouldHaveLabel: true, labelsVisible: false },
+    });
+    const eye = screen.getByTestId("visibility-toggle");
+
+    fireEvent.click(eye);
+    expect(map.setLayoutProperty).toHaveBeenCalledWith("id", "visibility", "none");
+    expect(map.setLayoutProperty).toHaveBeenCalledWith("id-label", "visibility", "none");
+
+    map.setLayoutProperty.mockClear();
+    fireEvent.click(eye);
+    expect(map.setLayoutProperty).toHaveBeenCalledWith("id", "visibility", "visible");
+    expect(map.setLayoutProperty).not.toHaveBeenCalledWith("id-label", "visibility", "visible");
+  });
+
+  it("brings labels back with the layer when labels are on", () => {
+    const { map } = renderEntry({
+      layerState: { shouldHaveLabel: true, labelsVisible: true },
+    });
+    const eye = screen.getByTestId("visibility-toggle");
+
+    fireEvent.click(eye);
+    map.setLayoutProperty.mockClear();
+    fireEvent.click(eye);
+    expect(map.setLayoutProperty).toHaveBeenCalledWith("id-label", "visibility", "visible");
+  });
+});

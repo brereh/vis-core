@@ -1560,6 +1560,67 @@ describe("handleZoom function tests", () => {
       })
     );
   });
+
+  it("keeps labels hidden on zoom when Show labels is off", () => {
+    getZoom.mockReturnValue(14); // 14 > 12
+    getLayer.mockReturnValue(true);
+    const context = {
+      ...mockMapContext,
+      state: {
+        ...mockMapContext.state,
+        layers: {
+          ...mockMapContext.state.layers,
+          id: { ...mockMapContext.state.layers.id, shouldHaveLabel: true, labelsVisible: false },
+        },
+      },
+    };
+    render(
+      <ThemeProvider theme={theme}>
+        <FilterContext.Provider value={mockFilterContext}>
+          <MapContext.Provider value={context}>
+            <Map {...props} />
+          </MapContext.Provider>
+        </FilterContext.Provider>
+      </ThemeProvider>
+    );
+    expect(setLayoutProperty).toHaveBeenCalledWith("id-label", "visibility", "none");
+    expect(setLayoutProperty).not.toHaveBeenCalledWith("id-label", "visibility", "visible");
+  });
+
+  it("applies the Show labels toggle without waiting for a zoom", () => {
+    on.mockImplementation(() => {}); // no zoomend fires
+    getZoom.mockReturnValue(14); // 14 > 12
+    getLayer.mockReturnValue(true);
+    const withLabels = (labelsVisible) => ({
+      ...mockMapContext,
+      state: {
+        ...mockMapContext.state,
+        layers: {
+          ...mockMapContext.state.layers,
+          id: { ...mockMapContext.state.layers.id, shouldHaveLabel: true, labelsVisible },
+        },
+      },
+    });
+    const tree = (context) => (
+      <ThemeProvider theme={theme}>
+        <FilterContext.Provider value={mockFilterContext}>
+          <MapContext.Provider value={context}>
+            <Map {...props} />
+          </MapContext.Provider>
+        </FilterContext.Provider>
+      </ThemeProvider>
+    );
+
+    const { rerender } = render(tree(withLabels(true)));
+    expect(setLayoutProperty).not.toHaveBeenCalledWith("id-label", "visibility", expect.anything());
+
+    rerender(tree(withLabels(false)));
+    expect(setLayoutProperty).toHaveBeenCalledWith("id-label", "visibility", "none");
+
+    setLayoutProperty.mockClear();
+    rerender(tree(withLabels(true)));
+    expect(setLayoutProperty).toHaveBeenCalledWith("id-label", "visibility", "visible");
+  });
 });
 
 describe("Pan and centre map", () => {

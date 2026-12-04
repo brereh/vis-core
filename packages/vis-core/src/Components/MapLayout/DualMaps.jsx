@@ -14,6 +14,7 @@ import { useBaseMapTransition } from "hooks/useBaseMapTransition";
 import { getBaseMap } from "../../map/baseMaps";
 import { SELECTED_COLOURS, syncHoverLayers } from "../../map/hoverStyle";
 import { queryNearestRenderedFeatures } from "../../map/hoverPicking";
+import { labelToggleChanges, syncLabelLayer } from "../../map/layerLabels";
 import {
   getSourceLayer,
   isFeatureHoverable,
@@ -764,79 +765,33 @@ const DualMaps = (props) => {
     [maps]
   );
 
-   /**
-   * Handles zoom events to control the visibility and creation of label layers.
-   * If labelNulls is true, labels all features. If false, only labels features where feature-state is not null.
+  // Latest layer config, so the zoom handler reads the current "Show labels" setting.
+  const layersRef = useRef(state.layers);
+  layersRef.current = state.layers;
+
+  /**
+   * Shows, hides or creates a layer's label layer on both maps for the current zoom
+   * and settings.
    *
-   * @param {number} labelZoomLevel - The zoom level at which labels should start appearing.
-   * @param {string} layerId - The ID of the layer for which labels are being controlled.
-   * @param {string} sourceLayerName - The name of the source layer.
-   * @param {boolean} labelNulls - Flag indicating whether to label features with null feature-state values.
+   * @param {string} layerId - The labelled layer.
    */
   const handleZoom = useCallback(
-    (labelZoomLevel, layerId, sourceLayerName, labelNulls) => {
+    (layerId) => {
       ["left", "right"].forEach((side) => {
-        const map = maps[side];
-        const mapZoomLevel = map.getZoom();
-        // Labels must never show while their parent layer is hidden
-        const parentHidden =
-          !!map.getLayer(layerId) && map.getLayoutProperty(layerId, 'visibility') === 'none';
-
-        if (mapZoomLevel <= labelZoomLevel || parentHidden) {
-          if (map.getLayer(`${layerId}-label`)) {
-            map.setLayoutProperty(`${layerId}-label`, 'visibility', 'none');
-          }
-        } else {
-          if (!map.getLayer(`${layerId}-label`)) {
-            // Query the source features to determine the geometry type
-            const features = map.querySourceFeatures(layerId, {
-              sourceLayer: sourceLayerName
-            });
-            
-            if (features.length > 0) {
-              const geometryType = features[0].geometry.type
-              
-              // Determine symbol placement based on geometry type
-              let symbolPlacement = 'point'; // Default to point
-              if (geometryType === 'LineString' || geometryType === 'MultiLineString') {
-                symbolPlacement = 'line';
-              }
-
-              const labelOpacity = isLayerZeroedBySlider(map, layerId) ? 0 : 1;
-
-              // Create the layer if it does not exist
-              map.addLayer({
-                id: `${layerId}-label`,
-                type: 'symbol',
-                source: layerId,
-                'source-layer': sourceLayerName,
-                layout: {
-                  'text-field': ['get', 'name'],
-                  'text-size': 14,
-                  'text-anchor': 'center', // Center the text
-                  'text-offset': [0, 1.5], // No offset
-                  'text-allow-overlap': false,
-                  'symbol-placement': symbolPlacement, // Dynamic placement
-                  'symbol-spacing': 250
-                },
-                paint: {
-                  'text-color': '#000000',  // Black text
-                  'text-halo-color': '#ffffff',  // White halo for readability
-                  'text-halo-width': 2.5,
-                  'text-opacity': labelNulls
-                    ? labelOpacity
-                    : ['case', ["in", ["feature-state", "value"], ["literal", [null]]], 0, labelOpacity],
-                }
-              });
-            }
-          } else {
-            map.setLayoutProperty(`${layerId}-label`, 'visibility', 'visible');
-          }
-        }
+        syncLabelLayer(maps[side], layerId, layersRef.current[layerId]);
       });
     },
     [maps]
   );
+
+  // Apply the "Show labels" toggle straight away rather than on the next zoom.
+  const labelTogglesRef = useRef({});
+  useEffect(() => {
+    if (!maps.left || !maps.right) return;
+    const { changed, next } = labelToggleChanges(labelTogglesRef.current, state.layers);
+    labelTogglesRef.current = next;
+    changed.forEach((layerId) => handleZoom(layerId));
+  }, [maps, state.layers, handleZoom]);
 
   // Hover: one mousemove listener per map, registered once, calling the latest handleMapHover
   // through a ref and coalescing moves to one per animation frame. handleMapHover works out the
@@ -892,10 +847,7 @@ const DualMaps = (props) => {
       ["left", "right"].forEach((side) => {
         const map = maps[side];
         if (layerData.shouldHaveLabel) {
-          const zoomLevel = layerData.labelZoomLevel || 12;
-          const zoomHandler = () =>
-            handleZoom(zoomLevel, layerId, layerData.sourceLayer, layerData.labelNulls);
-          listen(map, "zoomend", zoomHandler);
+          listen(map, "zoomend", () => handleZoom(layerId));
         }
         if (layerData.shouldHaveTooltipOnHover || layerData.shouldHaveTooltipOnClick) {
           listen(map, "mouseenter", layerId, () => {

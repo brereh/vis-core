@@ -22,6 +22,12 @@ import {
   recordSliderOpacity,
 } from "utils/map";
 import { getVisualisationDisplayMode } from "utils/displayMode";
+import {
+  areLabelsEnabled,
+  hasLabelToggle,
+  labelLayerId,
+  syncLabelLayer,
+} from "../../../map/layerLabels";
 
 /**
  * Styled container for the layer control entry.
@@ -535,19 +541,24 @@ export const LayerControlEntry = memo(
     );
 
     /**
-     * Toggle both the layer and its label layer visibility across all maps.
+     * Toggle the layer and its linked layers across all maps.
      *
-     * This flips the local `visibility` state and applies the same visibility to
-     * the base layer and its "-label" companion (if present) so they remain in sync.
+     * The label layer isn't set directly: once the base layer is updated, labels are
+     * re-synced so they only come back if "Show labels" is on and the zoom allows it.
      */
     const toggleVisibility = () => {
       const newVisibility = visibility === "visible" ? "none" : "visible";
 
       maps.forEach((map) => {
-        const ids = getLinkedLayerIds(map, layer.id);
+        const ids = getLinkedLayerIds(map, layer.id).filter(
+          (id) => id !== labelLayerId(layer.id)
+        );
         ids.forEach((id) => {
           map.setLayoutProperty(id, "visibility", newVisibility);
         });
+        if (layerConfigFromState?.shouldHaveLabel) {
+          syncLabelLayer(map, layer.id, layerConfigFromState);
+        }
 
         const boundariesId = `${layer.id}-boundaries`;
         if (map.getLayer(boundariesId)) {
@@ -812,6 +823,29 @@ export const LayerControlEntry = memo(
             />
           </div>
         )
+      });
+    }
+
+    if (hasLabelToggle(layerConfigFromState)) {
+      collapsibleSections.push({
+        key: "labels-toggle",
+        node: (
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: "10px" }}>
+            <ControlLabel htmlFor={`labels-toggle-${layer.id}`}>Show labels</ControlLabel>
+            <input
+              type="checkbox"
+              id={`labels-toggle-${layer.id}`}
+              checked={areLabelsEnabled(layerConfigFromState)}
+              onChange={(e) => {
+                mapDispatch?.({
+                  type: actionTypes.UPDATE_LAYER_LABELS_VISIBLE,
+                  payload: { layerName: layer.id, labelsVisible: e.target.checked },
+                });
+              }}
+              style={{ cursor: "pointer" }}
+            />
+          </div>
+        ),
       });
     }
 

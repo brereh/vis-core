@@ -167,6 +167,24 @@ describe("mergeBaseMapStyle", () => {
     expect(lightCity.paint["text-halo-width"]).toBe(1.5);
   });
 
+  it("keeps a feature label layer's visibility when switching to the dark base map", () => {
+    const labelLayer = {
+      id: "app-fill-label",
+      type: "symbol",
+      source: "app-source-1",
+      layout: { "text-field": ["get", "name"], visibility: "none" },
+    };
+
+    const merged = mergeBaseMapStyle({
+      previousStyle: { ...previousStyle, layers: [...previousStyle.layers, labelLayer] },
+      incomingStyle,
+      previousBaseSourceIds,
+      descriptor: BASE_MAPS.darkMatter,
+    });
+
+    expect(merged.layers.find((layer) => layer.id === "app-fill-label")).toEqual(labelLayer);
+  });
+
   it("does not mutate inputs", () => {
     const prevSourcesCount = Object.keys(previousStyle.sources).length;
     const prevLayersCount = previousStyle.layers.length;

@@ -190,6 +190,7 @@ export const actionTypes = {
   MERGE_CATEGORICAL_LEGEND_CACHE: "MERGE_CATEGORICAL_LEGEND_CACHE",
   CLEAR_CATEGORICAL_LEGEND_CACHE: "CLEAR_CATEGORICAL_LEGEND_CACHE",
   TOGGLE_INVERTED_COLOR_SCHEME: "TOGGLE_INVERTED_COLOR_SCHEME",
+  UPDATE_LAYER_LABELS_VISIBLE: "UPDATE_LAYER_LABELS_VISIBLE",
   SET_BASE_MAP: "SET_BASE_MAP",
 };
 
@@ -312,6 +313,11 @@ export const mapReducer = (state, action) => {
             ? Boolean(layerData.invertColourOnLaunch)
             : Boolean(layerData.invertedColorScheme);
         newLayers[layerName] = { ...layerData, invertedColorScheme };
+        // labelsVisibleByDefault (page config) seeds the "Show labels" toggle.
+        if (layerData.shouldHaveLabel) {
+          newLayers[layerName].labelsVisible =
+            layerData.labelsVisible ?? layerData.labelsVisibleByDefault ?? true;
+        }
         if (!newColorSchemes[layerName]) {
           newColorSchemes[layerName] = { value: "YlGnBu", label: "YlGnBu" };
         }
@@ -472,6 +478,21 @@ export const mapReducer = (state, action) => {
           [layerName]: {
             ...state.layers[layerName],
             widthFactor,
+          },
+        },
+      };
+    }
+
+    case actionTypes.UPDATE_LAYER_LABELS_VISIBLE: {
+      const { layerName, labelsVisible } = action.payload;
+      if (!state.layers?.[layerName]) return state;
+      return {
+        ...state,
+        layers: {
+          ...state.layers,
+          [layerName]: {
+            ...state.layers[layerName],
+            labelsVisible: Boolean(labelsVisible),
           },
         },
       };

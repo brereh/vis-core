@@ -339,3 +339,57 @@ describe("mapReducer UPDATE_PARAMETERISED_LAYER with separateSidePaths", () => {
     expect(layer.path).toContain("year=2040");
   });
 });
+describe("mapReducer feature label toggle", () => {
+  const baseState = { layers: {}, colorSchemesByLayer: {} };
+
+  it("ADD_LAYER turns labels on by default for labelled layers", () => {
+    const next = mapReducer(baseState, {
+      type: actionTypes.ADD_LAYER,
+      payload: { stations: { name: "stations", shouldHaveLabel: true } },
+    });
+    expect(next.layers.stations.labelsVisible).toBe(true);
+  });
+
+  it("ADD_LAYER starts labels off when labelsVisibleByDefault is false", () => {
+    const next = mapReducer(baseState, {
+      type: actionTypes.ADD_LAYER,
+      payload: {
+        stations: { name: "stations", shouldHaveLabel: true, labelsVisibleByDefault: false },
+      },
+    });
+    expect(next.layers.stations.labelsVisible).toBe(false);
+  });
+
+  it("ADD_LAYER leaves layers without labels alone", () => {
+    const next = mapReducer(baseState, {
+      type: actionTypes.ADD_LAYER,
+      payload: { zones: { name: "zones" } },
+    });
+    expect(next.layers.zones).not.toHaveProperty("labelsVisible");
+  });
+
+  it("UPDATE_LAYER_LABELS_VISIBLE sets the toggle for one layer", () => {
+    const state = {
+      layers: {
+        stations: { name: "stations", shouldHaveLabel: true, labelsVisible: true },
+        links: { name: "links", shouldHaveLabel: true, labelsVisible: true },
+      },
+    };
+    const next = mapReducer(state, {
+      type: actionTypes.UPDATE_LAYER_LABELS_VISIBLE,
+      payload: { layerName: "stations", labelsVisible: false },
+    });
+    expect(next.layers.stations.labelsVisible).toBe(false);
+    expect(next.layers.stations.name).toBe("stations");
+    expect(next.layers.links).toBe(state.layers.links);
+  });
+
+  it("UPDATE_LAYER_LABELS_VISIBLE ignores unknown layers", () => {
+    const state = { layers: {} };
+    const next = mapReducer(state, {
+      type: actionTypes.UPDATE_LAYER_LABELS_VISIBLE,
+      payload: { layerName: "missing", labelsVisible: false },
+    });
+    expect(next).toBe(state);
+  });
+});

@@ -6,6 +6,8 @@ This document explains how base maps are configured, changed, and extended in `v
 
 The `vis-core` mapping architecture separates base maps (background geography, terrain, water, and place-name labels) from application data (choropleths, boundary outlines, point markers, and line networks).
 
+Labels drawn on application layers (for example link IDs or station references) are not covered here. See [Feature Labels](./Feature%20Labels.md).
+
 All base maps are represented as explicit descriptors in [`baseMaps.js`](file:///C:/dev/Transport-for-the-North/vis-core/packages/vis-core/src/map/baseMaps.js). This ensures that style resolution, UI metadata, colour theming, and label-layering rules are defined declaratively in one location. When changing base maps, a shared transition coordinator ([`useBaseMapTransition.js`](file:///C:/dev/Transport-for-the-North/vis-core/packages/vis-core/src/hooks/useBaseMapTransition.js)) swaps the background cartography while preserving all loaded application data, re-theming boundary outlines, and replaying feature states.
 
 ## Changing base map styles

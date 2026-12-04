@@ -880,6 +880,55 @@ describe("Test with shouldHaveLabel = true", () => {
       });
     }
   );
+
+  it("applies the Show labels toggle to both maps without waiting for a zoom", () => {
+    const makeMap = (type) => ({
+      off: jest.fn(),
+      on: jest.fn(), // no zoomend fires
+      getCanvas: jest.fn(() => ({ style: {} })),
+      getLayer: jest.fn(() => true),
+      getZoom: jest.fn(() => 14), // above the default label zoom of 12
+      getLayoutProperty: jest.fn(() => "visible"),
+      setLayoutProperty: jest.fn(),
+      type,
+      ...mockMapControls,
+    });
+    const leftMap = makeMap("left");
+    const rightMap = makeMap("right");
+    useDualMaps.mockReturnValue({
+      leftMap,
+      rightMap,
+      isMapStyleLoaded: "isMapStyleLoaded",
+      isMapLoaded: "isMapLoaded",
+      isMapReady: "isMapReady",
+    });
+    const withLabels = (labelsVisible) => ({
+      ...mockMapContext,
+      state: {
+        ...mockMapContext.state,
+        layers: {
+          ...mockMapContext.state.layers,
+          first: { ...mockMapContext.state.layers.first, labelsVisible },
+        },
+      },
+    });
+    const tree = (context) => (
+      <ThemeProvider theme={theme}>
+        <FilterContext.Provider value={mockFilterContext}>
+          <MapContext.Provider value={context}>
+            <DualMaps {...props} />
+          </MapContext.Provider>
+        </FilterContext.Provider>
+      </ThemeProvider>
+    );
+
+    const { rerender } = render(tree(withLabels(true)));
+    rerender(tree(withLabels(false)));
+
+    [leftMap, rightMap].forEach((map) => {
+      expect(map.setLayoutProperty).toHaveBeenCalledWith("first-label", "visibility", "none");
+    });
+  });
 });
 
 describe("Tests when apiRequest is not null", () => {
