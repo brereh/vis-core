@@ -475,6 +475,23 @@ describe("One missing param in the layer param", () => {
       props.layer.name
     );
   });
+
+  it("removes the label layer before the source it uses", () => {
+    render(
+      <MapContext.Provider value={mockMapContext}>
+        <Layer {...props} />
+      </MapContext.Provider>
+    );
+
+    const map = mockMapContext.state.maps[0];
+    const labelRemoval = map.removeLayer.mock.calls.findIndex(
+      ([id]) => id === `${props.layer.name}-label`
+    );
+    expect(labelRemoval).not.toBe(-1);
+    expect(map.removeLayer.mock.invocationCallOrder[labelRemoval]).toBeLessThan(
+      map.removeSource.mock.invocationCallOrder[0]
+    );
+  });
 });
 
 describe("One customTooltip in the layer param", () => {

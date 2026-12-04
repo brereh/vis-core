@@ -147,6 +147,10 @@ export const Layer = ({ layer }) => {
         if (mapInstance.getLayer(`${layer.name}-boundaries`)) {
           mapInstance.removeLayer(`${layer.name}-boundaries`);
         }
+        // The label layer uses this source too, so it has to go before the source can.
+        if (mapInstance.getLayer(`${layer.name}-label`)) {
+          mapInstance.removeLayer(`${layer.name}-label`);
+        }
         if (mapInstance.getLayer("selected-feature-layer")?.source === layer.name) {
           mapInstance.removeLayer("selected-feature-layer");
         }
