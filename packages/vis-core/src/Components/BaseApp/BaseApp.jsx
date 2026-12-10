@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useContext } from "react";
+import { useCallback, useEffect, useMemo, useState, useContext } from "react";
 import { Routes, Route, useLocation } from "react-router-dom";
 import { ThemeProvider, createGlobalStyle } from "styled-components";
 import { PageSwitch } from "Components/PageSwitch";
@@ -154,15 +154,18 @@ const BrandGlobalStyles = createGlobalStyle`
  * @param {React.ReactNode} props.children - The app content
  * @returns {JSX.Element} The AppContext provider
  */
-function RoleAwareAppContextProvider({ appConfig, appName, isAuthRequired, children }) {
+function RoleAwareAppContextProvider({ appConfig, staticConfig, appName, isAuthRequired, children }) {
   // Role checks read the token cookie; `token` is the dependency that signals it changed.
   const { token } = useAuth();
 
   const contextValue = useMemo(() => {
     if (!appConfig) {
+      // Before the full load (e.g. on /login), use the app's own config file so its
+      // branding (loginText, loginLogoImage…) applies. No pages or links yet.
       return {
+        ...(staticConfig ?? {}),
         appName,
-        title: appName,
+        title: staticConfig?.title ?? appName,
         appPages: [],
         adminPage: null,
         navbarLinks: [],
@@ -194,7 +197,7 @@ function RoleAwareAppContextProvider({ appConfig, appName, isAuthRequired, child
       appPages: visibleAppPages,
       navbarLinks,
     };
-  }, [appConfig, appName, isAuthRequired, token]);
+  }, [appConfig, staticConfig, appName, isAuthRequired, token]);
 
   return (
     <AppContext.Provider value={contextValue}>
@@ -233,6 +236,9 @@ function BaseAppContent({
 }) {
 
   const [appConfig, setAppConfig] = useState(null);
+  // The app's own config file, loaded once per app and available on public routes too.
+  const [staticConfig, setStaticConfig] = useState(null);
+  const [staticConfigError, setStaticConfigError] = useState(null);
   const effectiveTheme = useMemo(() => mergeThemeWithBrandDefaults(theme),[theme]);
   const { dispatch } = useContext(ErrorContext);
   const location = useLocation();
@@ -296,76 +302,73 @@ function BaseAppContent({
     });
   }, [appConfig, isAuthRequired]);
 
-  useEffect(() => {
-    /**
-     * Dynamically imports the appConfig based on the provided appName.
-     * Uses import.meta.glob to ensure Vite bundles all possible configs in production.
-     * @function loadAppConfig
-     * @async
-     */
+  const reportStartupError = useCallback(
+    (error) => {
+      console.error("Failed to load app configuration:", error);
+      dispatch({ type: errorActionTypes.SET_ERROR, payload: normaliseStartupError(error) });
+    },
+    [dispatch]
+  );
 
-    if (isPublicRoute) {
+  // 1. Load the app's own config file. It is bundled with the app, so this makes no API
+  //    calls and runs on every route, including /login.
+  //    Uses import.meta.glob (via configLoader) so Vite bundles all possible configs.
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      if (!appName) throw new Error("appName prop is required");
+      const configPath = `./configs/${appName}/appConfig.js`;
+      const loadModule = configLoader()[configPath];
+      if (!loadModule) throw new Error(`Config not found for app: ${appName}`);
+      const configModule = await loadModule();
+      return configModule.appConfig;
+    };
+    setStaticConfigError(null);
+    load()
+      .then((config) => { if (!cancelled) setStaticConfig(config); })
+      .catch((error) => { if (!cancelled) setStaticConfigError(error); });
+    return () => { cancelled = true; };
+  }, [appName, configLoader]);
+
+  // 2. Complete the config: bands and the API schema. Only off public routes, so /login is
+  //    never blocked by API calls, and only once.
+  useEffect(() => {
+    if (isPublicRoute || appConfig) return;
+    if (staticConfigError) {
+      reportStartupError(staticConfigError);
       return;
     }
+    if (!staticConfig) return;
 
-    const loadAppConfig = async () => {
-      try {
-        if (!appName) {
-          throw new Error("appName prop is required");
-        }
+    let cancelled = false;
+    const complete = async () => {
+      // Uses the shared loader, which is tolerant and returns [] if the module
+      // is missing/invalid/throws.
+      const bands = await loadBands({
+        bandModules: bandsLoader(),
+        bandsPath: `./configs/${appName}/bands.js`,
+        appName,
+      });
+      const apiSchema = await api.metadataService.getSwaggerFile();
 
-        // Get config modules from the app-specific loader
-        const configModules = configLoader();
-        const bandModules = bandsLoader();
+      // This lets apps configure the Admin page via the template without polluting appPages.
+      const adminPageEntry = staticConfig.appPages?.find((page) => page.type === "AdminPage");
+      const filteredAppPages = staticConfig.appPages?.filter((page) => page.type !== "AdminPage") ?? [];
 
-        const configPath = `./configs/${appName}/appConfig.js`;
-        const bandsPath = `./configs/${appName}/bands.js`;
-
-        if (!configModules[configPath]) {
-          throw new Error(`Config not found for app: ${appName}`);
-        }
-
-        const configModule = await configModules[configPath]();
-        const initialAppConfig = configModule.appConfig;
-
-        // Load bands with fallback logic.
-        // Uses the shared loader, which is tolerant and returns [] if the module
-        // is missing/invalid/throws.
-        const bands = await loadBands({ bandModules, bandsPath, appName });
-
-        const apiSchema = await api.metadataService.getSwaggerFile();
-        const authenticationRequired = initialAppConfig.authenticationRequired ?? true;
-        // This lets apps configure it via the template without polluting appPages.
-        const adminPageEntry = initialAppConfig.appPages?.find((page) => page.type === "AdminPage");
-
-        const filteredAppPages = initialAppConfig.appPages?.filter((page) => page.type !== "AdminPage") ?? [];
-
-        setAppConfig({
-          ...initialAppConfig,
-          appPages: filteredAppPages,
-          adminPage:
-            adminPageEntry?.config ??
-            initialAppConfig.adminPage ??
-            null,
-          apiSchema,
-          defaultBands: bands,
-          authenticationRequired,
-        });
-      } catch (error) {
-        console.error(
-          "Failed to load app configuration:",
-          error,
-        );
-
-        dispatch({
-          type: errorActionTypes.SET_ERROR,
-          payload: normaliseStartupError(error),
-        });
-      }
+      return {
+        ...staticConfig,
+        appPages: filteredAppPages,
+        adminPage: adminPageEntry?.config ?? staticConfig.adminPage ?? null,
+        apiSchema,
+        defaultBands: bands,
+        authenticationRequired: staticConfig.authenticationRequired ?? true,
+      };
     };
-
-    loadAppConfig();
-  }, [appName, bandsLoader, configLoader, dispatch, isPublicRoute]);
+    complete()
+      .then((config) => { if (!cancelled) setAppConfig(config); })
+      .catch((error) => { if (!cancelled) reportStartupError(error); });
+    return () => { cancelled = true; };
+  }, [isPublicRoute, appConfig, staticConfig, staticConfigError, appName, bandsLoader, reportStartupError]);
 
   // Define public routes once and reuse them in both route sets.
   const publicRoutes = (
@@ -403,6 +406,7 @@ function BaseAppContent({
   const sharedContent = showAppLayout ? (
     <RoleAwareAppContextProvider
       appConfig={appConfig}
+      staticConfig={staticConfig}
       appName={appName}
       isAuthRequired={isAuthRequired}
     >
