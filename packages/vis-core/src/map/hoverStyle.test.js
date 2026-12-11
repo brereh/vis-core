@@ -6,13 +6,17 @@ import {
   applyHoverTheme,
   buildHoverGeometryPaint,
   getHoverLayerSpecs,
+  highlightColour,
   offsetNumericExpression,
   removeHoverLayers,
   syncHoverLayers,
 } from "./hoverStyle";
 import { getHoverLayerStyle, getSelectedLayerStyle } from "../utils/map";
 
-const WHEN_HOVERED = ["case", ["boolean", ["feature-state", "hover"], false], 1, 0];
+const IS_SELECTED = ["boolean", ["feature-state", "selected"], false];
+const IS_HOVERED = ["boolean", ["feature-state", "hover"], false];
+const WHEN_ACTIVE = ["case", ["any", IS_SELECTED, IS_HOVERED], 1, 0];
+const WHEN_SELECTED = ["case", IS_SELECTED, 1, 0];
 
 /** A minimal stand-in for a MapLibre map that stores layers and their paint. */
 const createMap = (layers = {}) => {
@@ -58,59 +62,46 @@ describe("selection highlight", () => {
     expect(chroma.contrast(core, halo)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it.each(["polygon", "line", "point"])("draws a selected %s exactly like a hovered one, bar colour and state", (type) => {
-    const basePaint = { "line-width": 4, "line-offset": -3, "circle-radius": 6 };
-    const hover = getHoverLayerSpecs(type, { basePaint });
-    const selected = getHoverLayerSpecs(type, { basePaint, kind: "selected" });
-    const shape = ({ layer }) => {
-      const { "line-color": a, "circle-stroke-color": b, "line-opacity": c, "circle-stroke-opacity": d, ...rest } = layer.paint;
-      return { type: layer.type, layout: layer.layout, paint: rest };
-    };
+  it.each(["polygon", "line", "point"])("shares one pair of layers with hover for a %s", (type) => {
+    // One pair, not one per highlight: each layer is drawn over every feature, so it costs frames.
+    expect(getHoverLayerSpecs(type).map((spec) => spec.suffix)).toEqual(["-hover-halo", "-hover"]);
+  });
 
-    expect(selected.map((spec) => spec.suffix)).toEqual(["-select-halo", "-select"]);
-    expect(selected.map(shape)).toEqual(hover.map(shape));
-    const opacityProp = type === "point" ? "circle-stroke-opacity" : "line-opacity";
-    selected.forEach(({ layer }) => {
-      expect(layer.paint[opacityProp]).toEqual([
-        "case", ["boolean", ["feature-state", "selected"], false], 1, 0,
-      ]);
+  it("colours a band red when its feature is selected and navy when only hovered", () => {
+    ["light", "dark"].forEach((theme) => {
+      ["halo", "core"].forEach((band) => {
+        expect(highlightColour(band, theme)).toEqual([
+          "case", IS_SELECTED, SELECTED_COLOURS[theme][band], HOVER_COLOURS[theme][band],
+        ]);
+      });
     });
   });
 
-  it("is what getSelectedLayerStyle returns, for layer and geometry type names alike", () => {
-    expect(getSelectedLayerStyle("fill").paint["line-color"]).toBe(SELECTED_COLOURS.light.core);
-    expect(getSelectedLayerStyle("polygon").paint["line-color"]).toBe(SELECTED_COLOURS.light.core);
-    expect(getSelectedLayerStyle("circle").paint["circle-stroke-color"]).toBe(SELECTED_COLOURS.light.core);
-    expect(getSelectedLayerStyle("symbol").layout["icon-image"]).toEqual([
-      "concat", ["get", "icon_name"], "-select",
-    ]);
+  it("is what getSelectedLayerStyle returns, showing on selection only", () => {
+    expect(getSelectedLayerStyle("fill").paint["line-color"]).toEqual(highlightColour("core"));
+    expect(getSelectedLayerStyle("fill").paint["line-opacity"]).toEqual(WHEN_SELECTED);
+    expect(getSelectedLayerStyle("polygon").paint["line-color"]).toEqual(highlightColour("core"));
+    expect(getSelectedLayerStyle("circle").paint["circle-stroke-opacity"]).toEqual(WHEN_SELECTED);
   });
 
-  it("keeps the selection sized and themed alongside the hover", () => {
+  it("keeps the shared pair sized and themed", () => {
     const map = createMap({
       stations: { type: "circle", paint: { "circle-radius": 6, "circle-stroke-width": 2 } },
+      "stations-hover-halo": { type: "circle", paint: {} },
       "stations-hover": { type: "circle", paint: {} },
-      "stations-select-halo": { type: "circle", paint: {} },
-      "stations-select": { type: "circle", paint: {} },
     });
 
     syncHoverLayers(map, "stations");
     applyHoverTheme(map, "stations", "dark");
 
-    expect(map.store["stations-select-halo"].paint).toEqual({
+    expect(map.store["stations-hover-halo"].paint).toEqual({
       "circle-radius": 8,
-      "circle-stroke-color": SELECTED_COLOURS.dark.halo,
+      "circle-stroke-color": highlightColour("halo", "dark"),
     });
-    expect(map.store["stations-select"].paint).toEqual({
+    expect(map.store["stations-hover"].paint).toEqual({
       "circle-radius": 9.5,
-      "circle-stroke-color": SELECTED_COLOURS.dark.core,
+      "circle-stroke-color": highlightColour("core", "dark"),
     });
-  });
-
-  it("is removed with the hover layers", () => {
-    const map = createMap({ "zones-hover": {}, "zones-select-halo": {}, "zones-select": {} });
-    removeHoverLayers(map, "zones");
-    expect(Object.keys(map.store)).toEqual([]);
   });
 });
 
@@ -157,16 +148,35 @@ describe("getHoverLayerSpecs", () => {
     ["polygon", "line-opacity"],
     ["line", "line-opacity"],
     ["point", "circle-stroke-opacity"],
-  ])("only shows the %s highlight on the hovered feature", (type, opacityProp) => {
+  ])("only shows the %s highlight on a hovered or selected feature", (type, opacityProp) => {
     getHoverLayerSpecs(type).forEach(({ layer }) => {
-      expect(layer.paint[opacityProp]).toEqual(WHEN_HOVERED);
+      expect(layer.paint[opacityProp]).toEqual(WHEN_ACTIVE);
+    });
+  });
+
+  it.each([
+    ["polygon", "line-opacity"],
+    ["line", "line-opacity"],
+    ["point", "circle-stroke-opacity"],
+  ])("only shows the %s highlight on selection for a layer without hover", (type, opacityProp) => {
+    getHoverLayerSpecs(type, { hoverable: false }).forEach(({ layer }) => {
+      expect(layer.paint[opacityProp]).toEqual(WHEN_SELECTED);
     });
   });
 
   it("uses the theme's colours", () => {
     const [halo, core] = getHoverLayerSpecs("polygon", { theme: "dark" });
-    expect(halo.layer.paint["line-color"]).toBe(HOVER_COLOURS.dark.halo);
-    expect(core.layer.paint["line-color"]).toBe(HOVER_COLOURS.dark.core);
+    expect(halo.layer.paint["line-color"]).toEqual(highlightColour("halo", "dark"));
+    expect(core.layer.paint["line-color"]).toEqual(highlightColour("core", "dark"));
+  });
+
+  it("keeps the polygon halo within 4px, wider than the core", () => {
+    const [halo, core] = getHoverLayerSpecs("polygon");
+    const outputs = (expr) => expr.slice(3).filter((_, i) => i % 2 === 1);
+    expect(Math.max(...outputs(halo.layer.paint["line-width"]))).toBeLessThanOrEqual(4);
+    outputs(halo.layer.paint["line-width"]).forEach((width, i) => {
+      expect(width).toBeGreaterThan(outputs(core.layer.paint["line-width"])[i]);
+    });
   });
 
   it("leaves the inside of a point visible", () => {
@@ -207,10 +217,16 @@ describe("getHoverLayerSpecs", () => {
     expect(core.layer.paint).toMatchObject({ "line-width": width, "line-offset": offset });
   });
 
-  it("swaps image markers to their hover image", () => {
+  it("swaps image markers to their selected image, otherwise their hover image", () => {
     const [symbol] = getHoverLayerSpecs("symbol");
     expect(symbol.suffix).toBe("-hover");
-    expect(symbol.layer.layout["icon-image"]).toEqual(["concat", ["get", "icon_name"], "-hover"]);
+    expect(symbol.layer.layout["icon-image"]).toEqual([
+      "case",
+      IS_SELECTED,
+      ["concat", ["get", "icon_name"], "-select"],
+      ["concat", ["get", "icon_name"], "-hover"],
+    ]);
+    expect(symbol.layer.paint["icon-opacity"]).toEqual(WHEN_ACTIVE);
   });
 
   it("returns nothing for an unknown geometry type", () => {
@@ -242,7 +258,7 @@ describe("getHoverLayerStyle (legacy single-layer accessor)", () => {
   it("returns the core hover layer", () => {
     const style = getHoverLayerStyle("polygon");
     expect(style.type).toBe("line");
-    expect(style.paint["line-color"]).toBe(HOVER_COLOURS.light.core);
+    expect(style.paint["line-color"]).toEqual(highlightColour("core"));
   });
 
   it("returns an empty object for an unknown geometry type", () => {
@@ -371,12 +387,14 @@ describe("applyHoverTheme", () => {
     applyHoverTheme(map, "zones", "dark");
     applyHoverTheme(map, "stations", "dark");
 
-    expect(map.store["zones-hover-halo"].paint["line-color"]).toBe(HOVER_COLOURS.dark.halo);
-    expect(map.store["zones-hover"].paint["line-color"]).toBe(HOVER_COLOURS.dark.core);
-    expect(map.store["stations-hover-halo"].paint["circle-stroke-color"]).toBe(
-      HOVER_COLOURS.dark.halo
+    expect(map.store["zones-hover-halo"].paint["line-color"]).toEqual(highlightColour("halo", "dark"));
+    expect(map.store["zones-hover"].paint["line-color"]).toEqual(highlightColour("core", "dark"));
+    expect(map.store["stations-hover-halo"].paint["circle-stroke-color"]).toEqual(
+      highlightColour("halo", "dark")
     );
-    expect(map.store["stations-hover"].paint["circle-stroke-color"]).toBe(HOVER_COLOURS.dark.core);
+    expect(map.store["stations-hover"].paint["circle-stroke-color"]).toEqual(
+      highlightColour("core", "dark")
+    );
   });
 
   it("ignores layers that are not on the map", () => {

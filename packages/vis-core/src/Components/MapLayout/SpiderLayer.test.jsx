@@ -169,8 +169,8 @@ describe("SpiderLayer Component", () => {
     expect(mockMap.removeSource).toHaveBeenCalledWith("baseLayer-spider-src");
     expect(mockMap.removeLayer).toHaveBeenCalledWith("baseLayer-spider-links");
     expect(mockMap.removeSource).toHaveBeenCalledWith("baseLayer-spider-links-src");
+    expect(mockMap.removeLayer).toHaveBeenCalledWith("baseLayer-spider-hover-halo");
     expect(mockMap.removeLayer).toHaveBeenCalledWith("baseLayer-spider-hover");
-    expect(mockMap.removeLayer).toHaveBeenCalledWith("baseLayer-spider-select");
 
     // Verify index is deleted
     expect(mockMap.__spiderIndex).toBeUndefined();

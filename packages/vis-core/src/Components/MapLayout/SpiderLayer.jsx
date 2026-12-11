@@ -230,12 +230,10 @@ export function SpiderLayer({ baseLayerId }) {
         map.setFilter(baseLayerId, baseFilterRef.current);
       } catch {}
 
-      // Remove hover/select layers for overlay (before the source they read from)
+      // Remove the overlay's highlight layers (before the source they read from)
       [
         `${baseLayerId}-spider-hover-halo`,
         `${baseLayerId}-spider-hover`,
-        `${baseLayerId}-spider-select-halo`,
-        `${baseLayerId}-spider-select`,
       ].forEach((id) => {
         if (map.getLayer(id)) map.removeLayer(id);
       });

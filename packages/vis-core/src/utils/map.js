@@ -1296,7 +1296,7 @@ export const getHoverLayerStyle = (geometryType, layerConfig = {}) => {
  */
 export const getSelectedLayerStyle = (layerType) => {
   const geometryType = { fill: "polygon", circle: "point" }[layerType] ?? layerType;
-  const specs = getHoverLayerSpecs(geometryType, { kind: "selected" });
+  const specs = getHoverLayerSpecs(geometryType, { hoverable: false });
   const core = specs[specs.length - 1];
   if (!core) {
     console.warn(`Unhandled layer type: ${layerType}`);

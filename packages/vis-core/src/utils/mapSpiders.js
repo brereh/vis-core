@@ -223,7 +223,7 @@ export function getSpiderOverlayLayerIds(map, layerId) {
 }
 
 /**
- * Adds hover and select layers for the spider overlay points.
+ * Adds the highlight layers (hover and selection) for the spider overlay points.
  *
  * @param {maplibregl.Map} map - MapLibre instance
  * @param {string} baseLayerId - Parent layer id (e.g., "Stations")
@@ -232,20 +232,9 @@ export function getSpiderOverlayLayerIds(map, layerId) {
 export function ensureSpiderHoverSelectLayers(map, baseLayerId, theme = "light") {
   const pointSrcId = `${baseLayerId}-spider-src`;
 
-  // Points hover: a ring around the overlay point, sized from the overlay layer when hovered.
+  // A ring around the overlay point, sized from the overlay layer when hovered or selected.
   if (map.getSource(pointSrcId)) {
     addHoverLayers(map, {
-      baseLayerId: `${baseLayerId}-spider`,
-      geometryType: "point",
-      source: pointSrcId,
-      theme,
-    });
-  }
-
-  // Points select: same ring, in the selection colour, above the hover ring.
-  if (map.getSource(pointSrcId)) {
-    addHoverLayers(map, {
-      kind: "selected",
       baseLayerId: `${baseLayerId}-spider`,
       geometryType: "point",
       source: pointSrcId,

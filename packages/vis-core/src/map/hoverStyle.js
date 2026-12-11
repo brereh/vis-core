@@ -2,8 +2,11 @@
  * Map feature highlights: one definition of how a hovered or selected feature is drawn, for every
  * geometry type, theme and map (single, dual, spider overlays).
  *
- * Hover and selection share the same shape and differ only in colour (navy for hover, red for
- * selected) and in the feature state that switches them on. Selection is drawn above hover.
+ * Hover and selection share one pair of layers per base layer (a halo under a core). The pair
+ * shows a feature when it is hovered or selected, and takes its colours from the feature state:
+ * red when selected, navy when only hovered, so a selected feature keeps its colour under the
+ * pointer. One pair rather than one per highlight matters for speed: each layer is drawn over
+ * every feature at zero opacity, which MapLibre cannot skip, so every extra layer costs frames.
  *
  * The highlight is a two-tone outline: a strong "core" band paired with a contrasting "halo" band.
  * Whatever is underneath - any choropleth colour, a light or dark base map - at least one of the
@@ -21,7 +24,7 @@
 export const HOVER_HALO_SUFFIX = "-hover-halo";
 export const HOVER_CORE_SUFFIX = "-hover";
 
-/** Suffixes of every hover companion layer, in the order they are added (bottom first). */
+/** Suffixes of the highlight companion layers, in the order they are added (bottom first). */
 export const HOVER_LAYER_SUFFIXES = [HOVER_HALO_SUFFIX, HOVER_CORE_SUFFIX];
 
 /**
@@ -33,8 +36,8 @@ export const HOVER_COLOURS = {
   dark: { core: "#ffffff", halo: "#0d0f3d" },
 };
 
-export const SELECT_HALO_SUFFIX = "-select-halo";
-export const SELECT_CORE_SUFFIX = "-select";
+/** Suffix of a marker's pre-drawn selected image (see utils/imageLoader); hover uses HOVER_CORE_SUFFIX. */
+export const SELECTED_IMAGE_SUFFIX = "-select";
 
 /**
  * Selection colours per base-map theme. Red stays the selection colour; the halo keeps it legible
@@ -45,21 +48,13 @@ export const SELECTED_COLOURS = {
   dark: { core: "#ff4d5e", halo: "#0d0f3d" },
 };
 
-/** The two kinds of highlight: the feature state that shows each, its layer suffixes and colours. */
-const HIGHLIGHTS = {
-  hover: { state: "hover", halo: HOVER_HALO_SUFFIX, core: HOVER_CORE_SUFFIX, colours: HOVER_COLOURS },
-  selected: {
-    state: "selected",
-    halo: SELECT_HALO_SUFFIX,
-    core: SELECT_CORE_SUFFIX,
-    colours: SELECTED_COLOURS,
-  },
-};
-const resolveHighlight = (kind) => HIGHLIGHTS[kind] ?? HIGHLIGHTS.hover;
-
-/** Band widths in pixels. */
-const POLYGON_CORE_WIDTH = ["interpolate", ["linear"], ["zoom"], 5, 2.5, 10, 3, 15, 4];
-const POLYGON_HALO_WIDTH = ["interpolate", ["linear"], ["zoom"], 5, 5.5, 10, 6, 15, 8];
+/**
+ * Band widths in pixels. The polygon halo stays within 4px: it is drawn over every zone, so its
+ * width is paid for on every frame, and a wider band shows tile seams on sources with a small
+ * tile buffer.
+ */
+const POLYGON_CORE_WIDTH = ["interpolate", ["linear"], ["zoom"], 5, 1.5, 10, 2, 15, 2.5];
+const POLYGON_HALO_WIDTH = ["interpolate", ["linear"], ["zoom"], 5, 3, 10, 3.5, 15, 4];
 const BAND_HALO_WIDTH = 1.5;
 const BAND_CORE_WIDTH = 2.5;
 /** Edge of a highlighted offset line: a hairline, so it barely touches the twin alongside. */
@@ -69,7 +64,26 @@ const OFFSET_LINE_EDGE_WIDTH = 1;
 const DEFAULT_LINE_WIDTH = 1;
 const DEFAULT_CIRCLE_RADIUS = 5;
 
-const whenState = (state) => ["case", ["boolean", ["feature-state", state], false], 1, 0];
+const IS_SELECTED = ["boolean", ["feature-state", "selected"], false];
+const IS_HOVERED = ["boolean", ["feature-state", "hover"], false];
+/** 1 for a hovered or selected feature, 0 otherwise. */
+const WHEN_ACTIVE = ["case", ["any", IS_SELECTED, IS_HOVERED], 1, 0];
+/** 1 for a selected feature only: for layers whose hover shows no highlight. */
+const WHEN_SELECTED = ["case", IS_SELECTED, 1, 0];
+
+/**
+ * A band's colour for a theme: the selection colour for a selected feature, otherwise the hover
+ * colour.
+ *
+ * @param {'halo'|'core'} band
+ * @param {'light'|'dark'} [theme='light']
+ */
+export const highlightColour = (band, theme = "light") => [
+  "case",
+  IS_SELECTED,
+  (SELECTED_COLOURS[theme] ?? SELECTED_COLOURS.light)[band],
+  (HOVER_COLOURS[theme] ?? HOVER_COLOURS.light)[band],
+];
 
 export const resolveHoverColours = (theme) => HOVER_COLOURS[theme] ?? HOVER_COLOURS.light;
 
@@ -165,44 +179,45 @@ export function buildHoverGeometryPaint(geometryType, basePaint = {}) {
 }
 
 /**
- * Builds the hover layers for a geometry type, bottom layer first.
+ * Builds the highlight layers (hover and selection) for a geometry type, bottom layer first.
  *
  * @param {'polygon'|'line'|'point'|'symbol'} geometryType
  * @param {Object} [options]
  * @param {'light'|'dark'} [options.theme='light'] - The base-map theme.
  * @param {Object} [options.basePaint] - The base layer's paint, so the highlight matches its size.
- * @param {'hover'|'selected'} [options.kind='hover'] - Which highlight to build.
+ * @param {boolean} [options.hoverable=true] - Whether hover shows the highlight; when false only
+ *   selection does (a layer with `isHoverable: false`).
  * @returns {Array<{suffix: string, layer: Object}>} Layer specs without id/source, with the id suffix to use.
  */
-export function getHoverLayerSpecs(geometryType, { theme = "light", basePaint, kind = "hover" } = {}) {
-  const highlight = resolveHighlight(kind);
-  const colours = highlight.colours[theme] ?? highlight.colours.light;
-  const WHEN_HOVERED = whenState(highlight.state);
+export function getHoverLayerSpecs(geometryType, { theme = "light", basePaint, hoverable = true } = {}) {
+  const WHEN_SHOWN = hoverable ? WHEN_ACTIVE : WHEN_SELECTED;
+  const halo = highlightColour("halo", theme);
+  const core = highlightColour("core", theme);
   const geometryPaint = buildHoverGeometryPaint(geometryType, basePaint);
 
   switch (geometryType) {
     case "polygon":
       return [
         {
-          suffix: highlight.halo,
+          suffix: HOVER_HALO_SUFFIX,
           layer: {
             type: "line",
             layout: { "line-join": "round" },
             paint: {
-              "line-color": colours.halo,
-              "line-opacity": WHEN_HOVERED,
+              "line-color": halo,
+              "line-opacity": WHEN_SHOWN,
               "line-width": POLYGON_HALO_WIDTH,
             },
           },
         },
         {
-          suffix: highlight.core,
+          suffix: HOVER_CORE_SUFFIX,
           layer: {
             type: "line",
             layout: { "line-join": "round" },
             paint: {
-              "line-color": colours.core,
-              "line-opacity": WHEN_HOVERED,
+              "line-color": core,
+              "line-opacity": WHEN_SHOWN,
               "line-width": POLYGON_CORE_WIDTH,
             },
           },
@@ -211,25 +226,25 @@ export function getHoverLayerSpecs(geometryType, { theme = "light", basePaint, k
     case "line":
       return [
         {
-          suffix: highlight.halo,
+          suffix: HOVER_HALO_SUFFIX,
           layer: {
             type: "line",
             layout: { "line-join": "round" },
             paint: {
-              "line-color": colours.halo,
-              "line-opacity": WHEN_HOVERED,
+              "line-color": halo,
+              "line-opacity": WHEN_SHOWN,
               ...geometryPaint.halo,
             },
           },
         },
         {
-          suffix: highlight.core,
+          suffix: HOVER_CORE_SUFFIX,
           layer: {
             type: "line",
             layout: { "line-join": "round" },
             paint: {
-              "line-color": colours.core,
-              "line-opacity": WHEN_HOVERED,
+              "line-color": core,
+              "line-opacity": WHEN_SHOWN,
               ...geometryPaint.core,
             },
           },
@@ -238,26 +253,26 @@ export function getHoverLayerSpecs(geometryType, { theme = "light", basePaint, k
     case "point":
       return [
         {
-          suffix: highlight.halo,
+          suffix: HOVER_HALO_SUFFIX,
           layer: {
             type: "circle",
             paint: {
               "circle-opacity": 0,
-              "circle-stroke-color": colours.halo,
-              "circle-stroke-opacity": WHEN_HOVERED,
+              "circle-stroke-color": halo,
+              "circle-stroke-opacity": WHEN_SHOWN,
               "circle-stroke-width": BAND_HALO_WIDTH,
               ...geometryPaint.halo,
             },
           },
         },
         {
-          suffix: highlight.core,
+          suffix: HOVER_CORE_SUFFIX,
           layer: {
             type: "circle",
             paint: {
               "circle-opacity": 0,
-              "circle-stroke-color": colours.core,
-              "circle-stroke-opacity": WHEN_HOVERED,
+              "circle-stroke-color": core,
+              "circle-stroke-opacity": WHEN_SHOWN,
               "circle-stroke-width": BAND_CORE_WIDTH,
               ...geometryPaint.core,
             },
@@ -265,19 +280,25 @@ export function getHoverLayerSpecs(geometryType, { theme = "light", basePaint, k
         },
       ];
     case "symbol":
-      // Image markers swap to a pre-drawn "<icon>-hover" / "<icon>-select" image (see utils/imageLoader).
+      // Image markers swap to a pre-drawn "<icon>-select" image when selected, otherwise
+      // "<icon>-hover" (see utils/imageLoader).
       return [
         {
-          suffix: highlight.core,
+          suffix: HOVER_CORE_SUFFIX,
           layer: {
             type: "symbol",
             layout: {
-              "icon-image": ["concat", ["get", "icon_name"], highlight.core],
+              "icon-image": [
+                "case",
+                IS_SELECTED,
+                ["concat", ["get", "icon_name"], SELECTED_IMAGE_SUFFIX],
+                ["concat", ["get", "icon_name"], HOVER_CORE_SUFFIX],
+              ],
               "icon-size": 1.2,
               "icon-allow-overlap": true,
               "icon-ignore-placement": true,
             },
-            paint: { "icon-opacity": WHEN_HOVERED },
+            paint: { "icon-opacity": WHEN_SHOWN },
           },
         },
       ];
@@ -315,7 +336,7 @@ const setPaint = (map, layerId, paint) => {
 };
 
 /**
- * Adds the hover layers for a base layer, if they are not already on the map.
+ * Adds the highlight layers (hover and selection) for a base layer, if they are not already on the map.
  *
  * @param {maplibregl.Map} map
  * @param {Object} params
@@ -325,14 +346,14 @@ const setPaint = (map, layerId, paint) => {
  * @param {string} [params.sourceLayer] - Source layer, for vector tile sources.
  * @param {'light'|'dark'} [params.theme='light']
  * @param {Object} [params.basePaint] - Paint of the base layer, when it is not on the map yet to read from.
- * @param {'hover'|'selected'} [params.kind='hover'] - Which highlight to add.
+ * @param {boolean} [params.hoverable=true] - Whether hover shows the highlight (selection always does).
  */
 export function addHoverLayers(
   map,
-  { baseLayerId, geometryType, source, sourceLayer, theme = "light", basePaint, kind = "hover" }
+  { baseLayerId, geometryType, source, sourceLayer, theme = "light", basePaint, hoverable = true }
 ) {
   if (!map?.addLayer) return;
-  getHoverLayerSpecs(geometryType, { theme, basePaint, kind }).forEach(({ suffix, layer }) => {
+  getHoverLayerSpecs(geometryType, { theme, basePaint, hoverable }).forEach(({ suffix, layer }) => {
     const id = `${baseLayerId}${suffix}`;
     if (map.getLayer?.(id)) return;
     map.addLayer({
@@ -346,17 +367,15 @@ export function addHoverLayers(
 }
 
 /**
- * Removes the hover and selection layers of a base layer.
+ * Removes the highlight layers of a base layer.
  *
  * @param {maplibregl.Map} map
  * @param {string} baseLayerId
  */
 export function removeHoverLayers(map, baseLayerId) {
-  Object.values(HIGHLIGHTS).forEach(({ halo, core }) => {
-    [halo, core].forEach((suffix) => {
-      const id = `${baseLayerId}${suffix}`;
-      if (map?.getLayer?.(id)) map.removeLayer(id);
-    });
+  HOVER_LAYER_SUFFIXES.forEach((suffix) => {
+    const id = `${baseLayerId}${suffix}`;
+    if (map?.getLayer?.(id)) map.removeLayer(id);
   });
 }
 
@@ -373,10 +392,7 @@ export function removeHoverLayers(map, baseLayerId) {
 export function syncHoverLayers(map, baseLayerId) {
   const geometryType = geometryTypeOfLayer(map?.getLayer?.(baseLayerId));
   if (geometryType !== "line" && geometryType !== "point") return;
-  const present = Object.values(HIGHLIGHTS).filter(({ core }) =>
-    map.getLayer(`${baseLayerId}${core}`)
-  );
-  if (present.length === 0) return;
+  if (!map.getLayer(`${baseLayerId}${HOVER_CORE_SUFFIX}`)) return;
 
   const basePaint = readPaint(
     map,
@@ -386,31 +402,26 @@ export function syncHoverLayers(map, baseLayerId) {
       : ["circle-radius", "circle-stroke-width"]
   );
   const paint = buildHoverGeometryPaint(geometryType, basePaint);
-  present.forEach(({ halo, core }) => {
-    setPaint(map, `${baseLayerId}${halo}`, paint.halo);
-    setPaint(map, `${baseLayerId}${core}`, paint.core);
-  });
+  setPaint(map, `${baseLayerId}${HOVER_HALO_SUFFIX}`, paint.halo);
+  setPaint(map, `${baseLayerId}${HOVER_CORE_SUFFIX}`, paint.core);
 }
 
 /**
- * Recolours a base layer's hover and selection highlights for a base-map theme.
+ * Recolours a base layer's highlights for a base-map theme.
  *
  * @param {maplibregl.Map} map
  * @param {string} baseLayerId
  * @param {'light'|'dark'} theme
  */
 export function applyHoverTheme(map, baseLayerId, theme) {
-  Object.values(HIGHLIGHTS).forEach((highlight) => {
-    const colours = highlight.colours[theme] ?? highlight.colours.light;
-    [
-      [highlight.halo, colours.halo],
-      [highlight.core, colours.core],
-    ].forEach(([suffix, colour]) => {
-      const id = `${baseLayerId}${suffix}`;
-      const layer = map?.getLayer?.(id);
-      if (!layer) return;
-      const prop = { line: "line-color", circle: "circle-stroke-color" }[layer.type];
-      if (prop) setPaint(map, id, { [prop]: colour });
-    });
+  [
+    [HOVER_HALO_SUFFIX, "halo"],
+    [HOVER_CORE_SUFFIX, "core"],
+  ].forEach(([suffix, band]) => {
+    const id = `${baseLayerId}${suffix}`;
+    const layer = map?.getLayer?.(id);
+    if (!layer) return;
+    const prop = { line: "line-color", circle: "circle-stroke-color" }[layer.type];
+    if (prop) setPaint(map, id, { [prop]: highlightColour(band, theme) });
   });
 }

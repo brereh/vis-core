@@ -157,27 +157,21 @@ describe("mapSpiders utilities", () => {
 
   describe("ensureSpiderHoverSelectLayers", () => {
     /**
-     * Tests that hover and select layers are added if the source exists
+     * Tests that the highlight pair (hover and selection share it) is added if the source exists
      * and the layers do not already exist.
      */
-    it("should add hover and select layers if they do not exist", () => {
+    it("should add the highlight layers if they do not exist", () => {
       mockMap.getLayer.mockReturnValue(false); // Layers don't exist
       mockMap.getSource.mockReturnValue(true); // Source exists
 
       ensureSpiderHoverSelectLayers(mockMap, "base");
 
-      expect(mockMap.addLayer).toHaveBeenCalledTimes(4);
-      expect(mockMap.addLayer).toHaveBeenCalledWith(
-        expect.objectContaining({ id: "base-spider-select-halo", source: "base-spider-src" })
-      );
+      expect(mockMap.addLayer).toHaveBeenCalledTimes(2);
       expect(mockMap.addLayer).toHaveBeenCalledWith(
         expect.objectContaining({ id: "base-spider-hover-halo", source: "base-spider-src" })
       );
       expect(mockMap.addLayer).toHaveBeenCalledWith(
         expect.objectContaining({ id: "base-spider-hover", source: "base-spider-src" })
-      );
-      expect(mockMap.addLayer).toHaveBeenCalledWith(
-        expect.objectContaining({ id: "base-spider-select", source: "base-spider-src" })
       );
     });
 

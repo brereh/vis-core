@@ -138,7 +138,8 @@ describe("Basic use Layer compoennt with type = 'tile'", () => {
       })
     );
 
-    // isHoverable = true: the two-tone hover outline, halo underneath the core
+    // isHoverable = true: one two-tone highlight pair for hover and selection, halo under the core,
+    // red when selected and navy when only hovered
     expect(mockMapContext.state.maps[0].addLayer).toHaveBeenNthCalledWith(
       3,
       expect.objectContaining({
@@ -146,7 +147,9 @@ describe("Basic use Layer compoennt with type = 'tile'", () => {
         source: "Accessibility",
         "source-layer": "zones",
         type: "line",
-        paint: expect.objectContaining({ "line-color": "#ffffff" }),
+        paint: expect.objectContaining({
+          "line-color": ["case", ["boolean", ["feature-state", "selected"], false], "#ffffff", "#ffffff"],
+        }),
         metadata: { isStylable: false },
       })
     );
@@ -157,38 +160,15 @@ describe("Basic use Layer compoennt with type = 'tile'", () => {
         source: "Accessibility",
         "source-layer": "zones",
         type: "line",
-        paint: expect.objectContaining({ "line-color": "#0d0f3d" }),
-        metadata: { isStylable: false },
-      })
-    );
-
-    // last addLayer called when type = "tile"
-    // the selection outline: same shape as hover, drawn above it
-    expect(mockMapContext.state.maps[0].addLayer).toHaveBeenNthCalledWith(
-      5,
-      expect.objectContaining({
-        id: "Accessibility-select-halo",
-        type: "line",
-        paint: expect.objectContaining({ "line-color": "#ffffff" }),
-        source: "Accessibility",
-        "source-layer": "zones",
-        metadata: { isStylable: false },
-      })
-    );
-    expect(mockMapContext.state.maps[0].addLayer).toHaveBeenNthCalledWith(
-      6,
-      expect.objectContaining({
-        id: "Accessibility-select",
-        type: "line",
         paint: expect.objectContaining({
-          "line-color": "#e3002b",
-          "line-opacity": ["case", ["boolean", ["feature-state", "selected"], false], 1, 0],
+          "line-color": ["case", ["boolean", ["feature-state", "selected"], false], "#e3002b", "#0d0f3d"],
         }),
-        source: "Accessibility",
-        "source-layer": "zones",
         metadata: { isStylable: false },
       })
     );
+    // No separate selection layers: each extra layer is drawn over every zone on every frame.
+    expect(mockMapContext.state.maps[0].addLayer).toHaveBeenCalledTimes(4);
+
   });
 
   it("moves Geoapify town and city labels above the application layer", () => {
@@ -327,26 +307,17 @@ describe("Basic use Layer compoennt with type = 'geojson'", () => {
             type: "line",
             source: "Accessibility",
             paint: expect.objectContaining({
-              "line-opacity": ["case", ["boolean", ["feature-state", "hover"], false], 1, 0],
+              "line-opacity": ["case", ["any", ["boolean", ["feature-state", "selected"], false], ["boolean", ["feature-state", "hover"], false]], 1, 0],
             }),
           })
         );
       });
     });
 
-    await waitFor(() => {
-      ["Accessibility-select-halo", "Accessibility-select"].forEach((id) => {
-        expect(mockMapContext.state.maps[0].addLayer).toHaveBeenCalledWith(
-          expect.objectContaining({
-            id,
-            type: "line",
-            source: "Accessibility",
-            paint: expect.objectContaining({
-              "line-opacity": ["case", ["boolean", ["feature-state", "selected"], false], 1, 0],
-            }),
-          })
-        );
-      });
+    ["Accessibility-select-halo", "Accessibility-select"].forEach((id) => {
+      expect(mockMapContext.state.maps[0].addLayer).not.toHaveBeenCalledWith(
+        expect.objectContaining({ id })
+      );
     });
   });
 

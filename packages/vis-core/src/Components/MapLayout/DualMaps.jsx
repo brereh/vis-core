@@ -83,8 +83,8 @@ const SELECTED_FEATURE_SOURCE = "selected-feature-source";
  * Replaces the selection highlight on a map with the given feature, or just removes it when
  * there is no feature.
  *
- * A feature with an id is selected through feature state, which the layer's own `-select` layer
- * draws (as Map.jsx does). That draws the whole feature, not the tile-clipped piece, and is cheap:
+ * A feature with an id is selected through feature state, which the layer's own highlight layers
+ * draw (as Map.jsx does). That draws the whole feature, not the tile-clipped piece, and is cheap:
  * adding a layer on an existing vector source would make MapLibre reload every tile of it.
  * Features without an id fall back to a GeoJSON copy in a temporary layer.
  *

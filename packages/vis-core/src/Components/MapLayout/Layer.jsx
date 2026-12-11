@@ -239,20 +239,10 @@ export const Layer = ({ layer }) => {
               mapInstance.addLayer(boundariesLayerConfig);
             }
 
-            // Add the hover layer if the layer is hoverable
-            if (layer.isHoverable) {
-              addHoverLayers(mapInstance, {
-                baseLayerId: layer.name,
-                geometryType: layer.geometryType,
-                source: layer.name,
-                theme,
-                basePaint: layerConfig.paint,
-              });
-            }
-
-            // Add the select layers
+            // Highlight layers for hover and selection. Added for every layer: selection needs them
+            // even where hover is off, and hover only ever marks hoverable layers.
             addHoverLayers(mapInstance, {
-              kind: "selected",
+              hoverable: Boolean(layer.isHoverable),
               baseLayerId: layer.name,
               geometryType: layer.geometryType,
               source: layer.name,
@@ -355,21 +345,10 @@ export const Layer = ({ layer }) => {
             mapInstance.addLayer(boundariesLayerConfig);
           }
 
-          // Add the hover layer if the layer is hoverable
-          if (layer.isHoverable) {
-            addHoverLayers(mapInstance, {
-              baseLayerId: layer.name,
-              geometryType: layer.geometryType,
-              source: layer.name,
-              sourceLayer: layer.sourceLayer,
-              theme,
-              basePaint: layerConfig.paint,
-            });
-          }
-
-          // Add the select layers
+          // Highlight layers for hover and selection. Added for every layer: selection needs them
+          // even where hover is off, and hover only ever marks hoverable layers.
           addHoverLayers(mapInstance, {
-            kind: "selected",
+            hoverable: Boolean(layer.isHoverable),
             baseLayerId: layer.name,
             geometryType: layer.geometryType,
             source: layer.name,
@@ -459,8 +438,6 @@ export const Layer = ({ layer }) => {
           `${layer.name}-symbols-hover`,
           `${layer.name}-hover-halo`,
           `${layer.name}-hover`,
-          `${layer.name}-select-halo`,
-          `${layer.name}-select`,
           `${layer.name}-boundaries`,
           `${layer.name}-label`,
         ].forEach((layerId) => {
@@ -553,19 +530,10 @@ export const Layer = ({ layer }) => {
         mapInstance.addLayer(boundariesLayerConfig);
       }
 
-      if (layer.isHoverable) {
-        addHoverLayers(mapInstance, {
-          baseLayerId: layer.name,
-          geometryType: layer.geometryType,
-          source: layer.name,
-          sourceLayer: layer.sourceLayer,
-          theme,
-          basePaint: baseLayerConfig.paint,
-        });
-      }
-
+      // Highlight layers for hover and selection. Added for every layer: selection needs them
+      // even where hover is off, and hover only ever marks hoverable layers.
       addHoverLayers(mapInstance, {
-        kind: "selected",
+        hoverable: Boolean(layer.isHoverable),
         baseLayerId: layer.name,
         geometryType: layer.geometryType,
         source: layer.name,
