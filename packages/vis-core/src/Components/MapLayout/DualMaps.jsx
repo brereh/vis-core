@@ -13,7 +13,11 @@ import { api } from "services";
 import { useBaseMapTransition } from "hooks/useBaseMapTransition";
 import { getBaseMap } from "../../map/baseMaps";
 import { SELECTED_COLOURS, syncHoverLayers } from "../../map/hoverStyle";
-import { queryNearestRenderedFeatures } from "../../map/hoverPicking";
+import {
+  pickNearestFeature,
+  pointerTolerance,
+  queryNearestRenderedFeatures,
+} from "../../map/hoverPicking";
 import {
   getSourceLayer,
   isFeatureHoverable,
@@ -190,6 +194,19 @@ const DualMaps = (props) => {
   const hoverEventIdRef = useRef(0);
   const hoverInfoRef = useRef({ left: {}, right: {} });
   const prevHoveredFeaturesRef = useRef({ left: [], right: [] });
+
+  // Clicks pick the feature the hover shows on that side: the same nearest-first search, the
+  // same distance, and the hovered feature kept while the pointer is on it.
+  const pickClickedFeature = (side, point, layerIds) => {
+    const map = maps[side];
+    if (!map || !point || !layerIds.length) return null;
+    const tolerance = pointerTolerance(layerIds.map((layerId) => state.layers[layerId]));
+    const hovered = prevHoveredFeaturesRef.current[side] ?? [];
+    const isHovered = hovered.length
+      ? (feature) => hovered.some((prev) => prev.layerId === feature.layer?.id && prev.featureId === feature.id)
+      : null;
+    return pickNearestFeature(map, point, layerIds, tolerance, () => true, isHovered);
+  };
   // Feature-state target of each side's clicked feature, so the next click can unselect it.
   const selectedFeatureRef = useRef({ left: null, right: null });
 
@@ -255,29 +272,8 @@ const DualMaps = (props) => {
         return;
       }
 
-      // Determine the maximum bufferSize among the layers
-      const BUFFER_FLOOR = 3; // Minimum buffer size in pixels
-      
-      // Calculate buffer with line width offset to extend from line edge
-      const maxBufferSize = Math.max(
-        BUFFER_FLOOR,
-        ...hoverableLayers.map(
-          (layerId) => {
-            const layer = state.layers[layerId];
-            const baseBuffer = layer.bufferSize ?? 0;
-            
-            // For line layers, add half the line width to buffer so it extends from edge
-            if (layer.geometryType === 'line' && layer.mapLayer?.paint?.['line-width']) {
-              const lineWidth = layer.mapLayer.paint['line-width'];
-              // Handle both constant and expression-based line widths
-              const width = typeof lineWidth === 'number' ? lineWidth : 7.5; // Use max default if expression
-              return baseBuffer + (width / 2);
-            }
-            
-            return baseBuffer;
-          }
-        )
-      );
+      // How far from the pointer a feature can be; clicks use the same distance.
+      const maxBufferSize = pointerTolerance(hoverableLayers.map((layerId) => state.layers[layerId]));
 
       // Get the event's geographical coordinates
       const lngLat = e.lngLat;
@@ -695,9 +691,8 @@ const DualMaps = (props) => {
    * Handles click events on a layer and displays a popup with information about the clicked feature.
    * @property {Object} e - The event object containing information about the click event.
    * @property {string} layerId - The ID of the layer being clicked.
-   * @property {number} bufferSize - The size of the buffer around the click point for querying features.
    */
-  const handleLayerClick = (e, layerId, bufferSize) => {
+  const handleLayerClick = (e, layerId) => {
     ["left", "right"].forEach((side) => {
       const map = maps[side];
 
@@ -708,14 +703,9 @@ const DualMaps = (props) => {
 
       const pointOnMap = map.project(e.lngLat);
 
-      const bufferedPoint = [
-        [pointOnMap.x - bufferSize, pointOnMap.y - bufferSize],
-        [pointOnMap.x + bufferSize, pointOnMap.y + bufferSize],
-      ];
-
-      const features = map.queryRenderedFeatures(bufferedPoint, {
-        layers: [layerId],
-      });
+      // The feature the hover shows, found the same way (bufferSize widens the search as before).
+      const picked = pickClickedFeature(side, pointOnMap, [layerId]);
+      const features = picked ? [picked] : [];
 
       if (features.length !== 0) {
         const coordinates = e.lngLat;
@@ -909,8 +899,7 @@ const DualMaps = (props) => {
           listen(map, "mouseleave", layerId, () => handleLayerLeave(layerId, side));
         }
         if (layerData.shouldHaveTooltipOnClick) {
-          const bufferSize = layerData.bufferSize ?? 0;
-          listen(map, "click", (e) => handleLayerClick(e, layerId, bufferSize));
+          listen(map, "click", (e) => handleLayerClick(e, layerId));
         }
       });
     });
@@ -943,8 +932,7 @@ const DualMaps = (props) => {
       mapFilters.forEach((filter) => {
         const featureBySide = {};
         SIDES.forEach((side) => {
-          featureBySide[side] =
-            maps[side].queryRenderedFeatures(point, { layers: [filter.layer] })[0] ?? null;
+          featureBySide[side] = pickClickedFeature(side, point, [filter.layer]);
         });
 
         if (!featureBySide.left && !featureBySide.right) return;
@@ -981,7 +969,7 @@ const DualMaps = (props) => {
         });
       });
     },
-    [isMapReady, maps, state.filters, dispatch, filterDispatch]
+    [isMapReady, maps, state.filters, state.layers, dispatch, filterDispatch]
   );
 
   // Run once to set the state of the map

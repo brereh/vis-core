@@ -76,3 +76,55 @@ export function queryNearestRenderedFeatures(
   }
   return fallback;
 }
+
+/** The smallest search distance, in pixels, so a pointer can pick a hairline-thin feature. */
+export const POINTER_TOLERANCE_FLOOR = 3;
+
+/** Width assumed for a line whose width is an expression rather than a number. */
+const EXPRESSION_LINE_WIDTH = 7.5;
+
+/**
+ * How far from the pointer, in pixels, a feature on any of these layers can be and still be
+ * hovered or clicked. Hover and click use the same distance, so a click picks the feature the
+ * hover shows.
+ *
+ * Each layer can widen it with `bufferSize`; a line layer adds half its width, so the distance
+ * is measured from the line's edge rather than its centre.
+ *
+ * @param {Object[]} layerConfigs - Page configurations of the layers being searched.
+ * @param {number} [minimum=0] - A lower bound, e.g. a larger target for touch input.
+ * @returns {number}
+ */
+export function pointerTolerance(layerConfigs, minimum = 0) {
+  const tolerance = Math.max(
+    POINTER_TOLERANCE_FLOOR,
+    minimum,
+    ...layerConfigs.filter(Boolean).map((layer) => {
+      const baseBuffer = layer.bufferSize ?? 0;
+      const lineWidth = layer.geometryType === "line" ? layer.mapLayer?.paint?.["line-width"] : null;
+      if (lineWidth == null) return baseBuffer;
+      const width = typeof lineWidth === "number" ? lineWidth : EXPRESSION_LINE_WIDTH;
+      return baseBuffer + width / 2;
+    })
+  );
+  return Number.isFinite(tolerance) ? tolerance : POINTER_TOLERANCE_FLOOR;
+}
+
+/**
+ * The single feature the pointer is on: the nearest candidate, searched the same way as hover
+ * (see queryNearestRenderedFeatures), with the feature already hovered kept while the pointer is
+ * still on it. Used for clicks so that a click selects what the hover shows.
+ *
+ * @param {maplibregl.Map} map
+ * @param {{x: number, y: number}} point - Pointer position in screen pixels.
+ * @param {string[]} layers - Layer ids to search.
+ * @param {number} tolerance - From pointerTolerance.
+ * @param {(feature: Object) => boolean} [isCandidate] - Features that can be picked.
+ * @param {(feature: Object) => boolean} [isCurrent] - Identifies the feature already hovered.
+ * @returns {Object|null} The picked rendered feature, or null.
+ */
+export function pickNearestFeature(map, point, layers, tolerance, isCandidate = () => true, isCurrent = null) {
+  if (!map || !point || !layers?.length) return null;
+  const features = queryNearestRenderedFeatures(map, point, layers, tolerance, isCandidate, isCurrent);
+  return features.find((feature) => feature && isCandidate(feature)) ?? null;
+}

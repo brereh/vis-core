@@ -737,10 +737,8 @@ describe("Tests of handleMapHover function", () => {
       </ThemeProvider>
     );
 
-    expect(queryRenderedFeatures).toHaveBeenCalledWith(
-      { x: 42, y: 1337 },
-      { layers: ["first"] }
-    );
+    // Searched outward from the pointer like hover, starting at the point itself.
+    expect(queryRenderedFeatures).toHaveBeenCalledWith([42, 1337], { layers: ["first"] });
 
     expect(setFeatureState).toHaveBeenCalledWith(
       { source: "source", id: "id", sourceLayer: "source-layer" },
@@ -1308,13 +1306,8 @@ describe("handleLayerClick function test", () => {
         </FilterContext.Provider>
       </ThemeProvider>
     );
-    expect(queryRenderedFeatures).toHaveBeenCalledWith(
-      [
-        [100, 200],
-        [100, 200],
-      ],
-      { layers: ["id"] }
-    );
+    // A click searches outward from the pointer like hover, starting at the point itself.
+    expect(queryRenderedFeatures).toHaveBeenCalledWith([100, 200], { layers: ["id"] });
   });
 
   it("should call setLngLat, setHTML and addTo on popup", () => {
