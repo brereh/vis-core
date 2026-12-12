@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Dropdown } from "Components/Sidebar/Selectors/Dropdown";
 import { FilterContext } from "contexts";
+import { DockedLayoutContext } from "contexts/DockedLayoutContext";
 
 jest.mock("maplibre-gl", () => ({
   Map: jest.fn(() => ({
@@ -113,5 +114,34 @@ describe("Dropdown component test", () => {
     await waitFor(() => {
       expect(fakeFunction).toHaveBeenCalled();
     });
+  });
+
+  it("removes a deselected value's chip in the docked layout", async () => {
+    const filter = {
+      ...props.filter,
+      id: "dockedMulti",
+      multiSelect: true,
+      values: {
+        values: [
+          { paramValue: "first", displayValue: "First Option", isHidden: false },
+          { paramValue: "second", displayValue: "Second Option", isHidden: false },
+        ],
+      },
+    };
+    const docked = { calloutSlot: null, setSelection: jest.fn() };
+    const renderWith = (value) => (
+      <DockedLayoutContext.Provider value={docked}>
+        <FilterContext.Provider value={createMockFilterContext({ dockedMulti: value })}>
+          <Dropdown filter={filter} onChange={jest.fn()} />
+        </FilterContext.Provider>
+      </DockedLayoutContext.Provider>
+    );
+
+    const { rerender } = render(renderWith(["first", "second"]));
+    expect(screen.getByText("Second Option")).toBeInTheDocument();
+
+    rerender(renderWith(["first"]));
+    await waitFor(() => expect(screen.queryByText("Second Option")).not.toBeInTheDocument());
+    expect(screen.getByText("First Option")).toBeInTheDocument();
   });
 });
