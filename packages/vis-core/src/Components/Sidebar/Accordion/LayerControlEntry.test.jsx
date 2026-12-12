@@ -173,13 +173,14 @@ describe("LayerControlEntry component test", () => {
     // Label id
     expect(screen.getByText("id")).toBeInTheDocument();
     // Visibility, EyeIcon switch
-    const eyeIcon = screen.getByLabelText("Hide layer");
-    expect(eyeIcon).toBeInTheDocument();
+    // The button carries the name (the icon SVGs are aria-hidden).
+    const hideButton = screen.getByRole("button", { name: "Hide layer: id" });
+    expect(hideButton).toBeInTheDocument();
     const buttonSwitch = screen.getByTestId("visibility-toggle");
     buttonSwitch.click();
     await waitFor(() => {
-      const EyeSlashIcon = screen.getByLabelText("Show layer");
-      expect(EyeSlashIcon).toBeInTheDocument();
+      const showButton = screen.getByRole("button", { name: "Show layer: id" });
+      expect(showButton).toBeInTheDocument();
     });
   });
   it("Displays the map if there is metadata and a path in the props layer.", () => {
