@@ -143,6 +143,7 @@ describe("Dropdown component test", () => {
     rerender(renderWith(["first"]));
     await waitFor(() => expect(screen.queryByText("Second Option")).not.toBeInTheDocument());
     expect(screen.getByText("First Option")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove First Option" })).toBeInTheDocument();
   });
 
   it("names its input after the filter, for screen readers", () => {
@@ -152,5 +153,27 @@ describe("Dropdown component test", () => {
       </FilterContext.Provider>
     );
     expect(screen.getByRole("combobox", { name: "Time period" })).toBeInTheDocument();
+  });
+
+  it("shows the selected value of a single select in the docked layout", () => {
+    const filter = {
+      ...props.filter,
+      id: "dockedSingle",
+      filterName: "Time period",
+      values: {
+        values: [
+          { paramValue: "am", displayValue: "AM peak hour", isHidden: false },
+          { paramValue: "pm", displayValue: "PM peak hour", isHidden: false },
+        ],
+      },
+    };
+    render(
+      <DockedLayoutContext.Provider value={{ calloutSlot: null, setSelection: jest.fn() }}>
+        <FilterContext.Provider value={createMockFilterContext({ dockedSingle: "am" })}>
+          <Dropdown filter={filter} onChange={jest.fn()} />
+        </FilterContext.Provider>
+      </DockedLayoutContext.Provider>
+    );
+    expect(screen.getByText("AM peak hour")).toBeInTheDocument();
   });
 });
