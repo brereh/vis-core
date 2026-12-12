@@ -975,11 +975,19 @@ export const LayerControlEntry = memo(
             <LayerName>{layer.id}</LayerName>
           </HeaderLeft>
           {/* Visibility Toggle */}
-          <VisibilityToggle onClick={toggleVisibility} data-testid="visibility-toggle">
+          {/* The name goes on the button: heroicons mark their SVGs aria-hidden, so a label on
+              the icon leaves the button unnamed for screen readers. */}
+          <VisibilityToggle
+            type="button"
+            onClick={toggleVisibility}
+            data-testid="visibility-toggle"
+            aria-label={`${visibility === "visible" ? "Hide" : "Show"} layer: ${layer.id}`}
+            title={visibility === "visible" ? "Hide layer" : "Show layer"}
+          >
             {visibility === "visible" ? (
-              <EyeIcon aria-label="Hide layer" title="Hide layer" />
+              <EyeIcon aria-hidden="true" />
             ) : (
-              <EyeSlashIcon aria-label="Show layer" title="Show layer" />
+              <EyeSlashIcon aria-hidden="true" />
             )}
           </VisibilityToggle>
         </LayerHeader>
