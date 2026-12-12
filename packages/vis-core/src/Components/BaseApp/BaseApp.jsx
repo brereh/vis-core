@@ -1,27 +1,23 @@
-import { useEffect, useMemo, useState } from "react";
-import { Routes, Route } from "react-router-dom";
+import { useEffect, useMemo, useState, useContext } from "react";
+import { Routes, Route, useLocation } from "react-router-dom";
 import { ThemeProvider, createGlobalStyle } from "styled-components";
 import { PageSwitch } from "Components/PageSwitch";
 import { HomePage } from "Components/HomePage";
 import { Navbar } from "Components/Navbar";
+import { CookieBanner } from "Components/CookieBanner";
 import { Login } from "Components/Login";
 import { Unauthorized } from "Components/Login/Unauthorised";
-import { TermsOfUse } from "Components/TermsOfUse";
 import { NotFound } from "Components/NotFoundPage/NotFoundPage";
 import { AdminPage } from "Components/AdminPage";
+import { AppContext, AuthProvider, ErrorContext, ErrorProvider, useAuth } from "contexts";
 import { Dashboard } from "layouts";
-import { AppContext, AuthProvider, ErrorProvider } from "contexts";
 import { api } from "services";
-import { loadBands } from "utils";
-import { brandTokens, mergeThemeWithBrandDefaults } from "../../defaults";
-import { buildNavbarLinks } from "utils/nav";
+import { loadBands, normaliseStartupError } from "utils";
 import { isAppAdmin, isAppSuperuser } from "utils/auth";
-import {
-  withWarning,
-  withRoleValidation,
-  composeHOCs,
-  withTermsOfUse
-} from "hocs";
+import { buildNavbarLinks } from "utils/nav";
+import { brandTokens, mergeThemeWithBrandDefaults } from "../../defaults";
+import { errorActionTypes } from "../../reducers";
+import { composeHOCs, withRoleValidation, withTermsOfUse, withWarning } from "hocs";
 
 const BrandGlobalStyles = createGlobalStyle`
   @font-face {
@@ -146,9 +142,72 @@ const BrandGlobalStyles = createGlobalStyle`
 `;
 
 /**
+ * Provides AppContext with the role-dependent parts of the config (admin-only pages and
+ * the Admin nav link) derived from the current user's roles. It sits inside AuthProvider
+ * and re-derives whenever the auth token changes, so logging in or out updates the
+ * navbar without a page reload — BaseApp itself does not re-render on login/logout.
+ *
+ * @param {Object} props
+ * @param {Object} props.appConfig - The loaded app config
+ * @param {string} props.appName - The application name
+ * @param {boolean} props.isAuthRequired - Whether the app requires authentication
+ * @param {React.ReactNode} props.children - The app content
+ * @returns {JSX.Element} The AppContext provider
+ */
+function RoleAwareAppContextProvider({ appConfig, appName, isAuthRequired, children }) {
+  // Role checks read the token cookie; `token` is the dependency that signals it changed.
+  const { token } = useAuth();
+
+  const contextValue = useMemo(() => {
+    if (!appConfig) {
+      return {
+        appName,
+        title: appName,
+        appPages: [],
+        adminPage: null,
+        navbarLinks: [],
+        authenticationRequired: isAuthRequired,
+      };
+    }
+    const normalisedAppName = (appName || "").toLowerCase();
+    const isAdmin = !isAuthRequired || isAppAdmin(normalisedAppName) || isAppSuperuser(normalisedAppName);
+    // Filter visible app pages based on role authorization
+    const visibleAppPages = (appConfig.appPages ?? []).filter(
+      (page) => !page.adminOnly || isAdmin,
+    );
+
+  // Pre-compute the complete list of renderable navigation links
+    const navbarLinks = buildNavbarLinks({
+      ...appConfig,
+      appPages: visibleAppPages,
+    });
+
+    if (appConfig.adminPage && isAdmin) {
+      navbarLinks.splice(1, 0, {
+        label: "Admin",
+        url: "/admin",
+      });
+    }
+
+    return {
+      ...appConfig,
+      appPages: visibleAppPages,
+      navbarLinks,
+    };
+  }, [appConfig, appName, isAuthRequired, token]);
+
+  return (
+    <AppContext.Provider value={contextValue}>
+      {children}
+    </AppContext.Provider>
+  );
+
+}
+
+/**
  * Base application component that can be used across all TfN apps.
  * Handles dynamic config loading, routing, and authentication.
- * 
+ *
  * @param {Object} props
  * @param {Object} props.theme - Styled-components theme object
  * @param {Function} props.configLoader - Function that returns config modules
@@ -161,7 +220,7 @@ const BrandGlobalStyles = createGlobalStyle`
  * @param {JSX.Element} [props.afterDashboard=null] - Optional content to render after the Dashboard component
  * @returns {JSX.Element} The rendered application component
  */
-export function BaseApp({
+function BaseAppContent({
   theme,
   configLoader,
   bandsLoader,
@@ -170,10 +229,72 @@ export function BaseApp({
   customRoutes = null,
   customProviders = null,
   beforeDashboard = null,
-  afterDashboard = null
+  afterDashboard = null,
 }) {
+
   const [appConfig, setAppConfig] = useState(null);
-  const effectiveTheme = useMemo(() => mergeThemeWithBrandDefaults(theme), [theme]);
+  const effectiveTheme = useMemo(() => mergeThemeWithBrandDefaults(theme),[theme]);
+  const { dispatch } = useContext(ErrorContext);
+  const location = useLocation();
+
+  const isPublicRoute =
+    location.pathname === "/login" ||
+    location.pathname === "/unauthorized";
+
+  const isAuthRequired =
+    appConfig?.authenticationRequired ?? true;
+
+  // Keep hooks above the conditional returns below.
+  const HomePageWithRoleValidation = useMemo(
+    () =>
+      isAuthRequired
+        ? withRoleValidation(HomePage)
+        : HomePage,
+    [isAuthRequired],
+  );
+
+  const NotFoundWithRoleValidation = useMemo(
+    () =>
+      isAuthRequired
+        ? withRoleValidation(NotFound)
+        : NotFound,
+    [isAuthRequired],
+  );
+
+  const AdminPageWithAuth = useMemo(
+    () =>
+      isAuthRequired
+        ? withRoleValidation(AdminPage, { adminOnly: true })
+        : AdminPage,
+    [isAuthRequired],
+  );
+
+  const pageRoutes = useMemo(() => {
+    if (!appConfig) {
+      return null;
+    }
+
+    return (appConfig.appPages ?? []).map((page) => {
+      const PageComponent = isAuthRequired
+        ? withRoleValidation(PageSwitch, {
+            adminOnly: page.adminOnly ?? false,
+          })
+        : PageSwitch;
+
+      const WrappedPageComponent = composeHOCs(
+        withWarning,
+        withTermsOfUse,
+      )(PageComponent);
+
+      return (
+        <Route
+          key={page.pageName}
+          path={page.url}
+          element={<WrappedPageComponent pageConfig={page} />}
+        />
+      );
+    });
+  }, [appConfig, isAuthRequired]);
 
   useEffect(() => {
     /**
@@ -182,6 +303,11 @@ export function BaseApp({
      * @function loadAppConfig
      * @async
      */
+
+    if (isPublicRoute) {
+      return;
+    }
+
     const loadAppConfig = async () => {
       try {
         if (!appName) {
@@ -209,134 +335,112 @@ export function BaseApp({
 
         const apiSchema = await api.metadataService.getSwaggerFile();
         const authenticationRequired = initialAppConfig.authenticationRequired ?? true;
-
-        // Extract AdminPage from appPages so it sits at appConfig.adminPage instead.
         // This lets apps configure it via the template without polluting appPages.
-        const adminPageEntry = initialAppConfig.appPages?.find(p => p.type === 'AdminPage');
-        const filteredAppPages = initialAppConfig.appPages?.filter(p => p.type !== 'AdminPage') ?? [];
+        const adminPageEntry = initialAppConfig.appPages?.find((page) => page.type === "AdminPage");
+
+        const filteredAppPages = initialAppConfig.appPages?.filter((page) => page.type !== "AdminPage") ?? [];
 
         setAppConfig({
           ...initialAppConfig,
           appPages: filteredAppPages,
-          adminPage: adminPageEntry?.config ?? initialAppConfig.adminPage ?? null,
-          apiSchema: apiSchema,
+          adminPage:
+            adminPageEntry?.config ??
+            initialAppConfig.adminPage ??
+            null,
+          apiSchema,
           defaultBands: bands,
-          authenticationRequired: authenticationRequired
+          authenticationRequired,
         });
       } catch (error) {
-        console.error("Failed to load app configuration:", error);
+        console.error(
+          "Failed to load app configuration:",
+          error,
+        );
+
+        dispatch({
+          type: errorActionTypes.SET_ERROR,
+          payload: normaliseStartupError(error),
+        });
       }
     };
 
     loadAppConfig();
-  }, [appName, configLoader, bandsLoader]);
+  }, [appName, bandsLoader, configLoader, dispatch, isPublicRoute]);
 
-  const isAuthRequired = appConfig?.authenticationRequired ?? true;
-  const HomePageWithRoleValidation = useMemo(
-    () => (isAuthRequired ? withRoleValidation(HomePage) : HomePage),
-    [isAuthRequired]
-  );
-  const NotFoundWithRoleValidation = useMemo(
-    () => (isAuthRequired ? withRoleValidation(NotFound) : NotFound),
-    [isAuthRequired]
-  );
-  const AdminPageWithAuth = useMemo(
-    () => (isAuthRequired ? withRoleValidation(AdminPage, { adminOnly: true }) : AdminPage),
-    [isAuthRequired]
-  );
-
-  const pageRoutes = useMemo(() => {
-    if (!appConfig) return null;
-    return (appConfig.appPages ?? []).map((page) => {
-      const PageComponent = isAuthRequired
-        ? withRoleValidation(PageSwitch, { adminOnly: page.adminOnly ?? false })
-        : PageSwitch;
-      const WrappedPageComponent = composeHOCs(
-        withWarning,
-        withTermsOfUse
-      )(PageComponent);
-      return (
-        <Route
-          key={page.pageName}
-          path={page.url}
-          element={<WrappedPageComponent pageConfig={page} />}
-        />
-      );
-    });
-  }, [appConfig?.appPages, isAuthRequired]);
-
-  if (!appConfig) {
-    return <div>Loading...</div>;
-  }
-
-
-  // Standard routes
-  const standardRoutes = (
+  // Define public routes once and reuse them in both route sets.
+  const publicRoutes = (
     <>
       <Route path="/login" element={<Login />} />
       <Route path="/unauthorized" element={<Unauthorized />} />
-      <Route path="/" element={<HomePageWithRoleValidation />} />
-      {appConfig.adminPage && (
-        <Route path="/admin" element={<AdminPageWithAuth />} />
-      )}
-      {pageRoutes}
-      {customRoutes}
-      <Route path="*" element={<NotFoundWithRoleValidation />} />
     </>
   );
 
-  const normalisedAppName = (appName || '').toLowerCase();
-  const isAdmin = !isAuthRequired || isAppAdmin(normalisedAppName) || isAppSuperuser(normalisedAppName);
+  let routeContent;
+  if (isPublicRoute) {
+    routeContent = <Routes>{publicRoutes}</Routes>;
+  } else if (!appConfig) {
+    routeContent = <div>Loading...</div>;
+  } else {
+    const standardRoutes = (
+      <>
+        {publicRoutes}
+        <Route path="/" element={<HomePageWithRoleValidation />} />
 
-  // Filter visible app pages based on role authorization
-  const visibleAppPages = (appConfig.appPages ?? []).filter(
-    page => !page.adminOnly || isAdmin
-  );
+        {appConfig.adminPage && ( <Route path="/admin" element={<AdminPageWithAuth />} />
+        )}
 
-  // Pre-compute the complete list of renderable navigation links
-  const navbarLinks = buildNavbarLinks({
-    ...appConfig,
-    appPages: visibleAppPages,
-  });
+        {pageRoutes}
+        {customRoutes}
 
-  if (appConfig.adminPage && isAdmin) {
-    navbarLinks.splice(1, 0, {
-      label: "Admin",
-      url: "/admin",
-    });
+        <Route path="*" element={<NotFoundWithRoleValidation />} />
+      </>
+    );
+    routeContent = <Routes>{standardRoutes}</Routes>;
   }
 
-  const contextValue = {
-    ...appConfig,
-    appPages: visibleAppPages,
-    navbarLinks,
-  };
+  const showAppLayout = isPublicRoute || Boolean(appConfig);
+
+  const sharedContent = showAppLayout ? (
+    <RoleAwareAppContextProvider
+      appConfig={appConfig}
+      appName={appName}
+      isAuthRequired={isAuthRequired}
+    >
+      {beforeDashboard}
+      <Navbar />
+      <CookieBanner />
+      <Dashboard>{routeContent}</Dashboard>
+      {afterDashboard}
+    </RoleAwareAppContextProvider>
+    ): (
+    <>
+      <CookieBanner />
+      {routeContent}
+    </>
+  );
 
   const appContent = (
     <div className={appCssClass}>
-      <AuthProvider>
-        <ErrorProvider>
-          <ThemeProvider theme={effectiveTheme}>
-            <BrandGlobalStyles />
-            <AppContext.Provider value={contextValue}>
-              {beforeDashboard}
-              <Navbar />
-              <Dashboard>
-                <Routes>
-                  {standardRoutes}
-                </Routes>
-              </Dashboard>
-              {afterDashboard}
-            </AppContext.Provider>
-          </ThemeProvider>
-        </ErrorProvider>
-      </AuthProvider>
+      <ThemeProvider theme={effectiveTheme}>
+        <BrandGlobalStyles />
+        {sharedContent}
+      </ThemeProvider>
     </div>
   );
 
-  if (customProviders) {
+  if (customProviders && showAppLayout) {
     return customProviders(appContent);
   }
 
   return appContent;
+}
+
+export function BaseApp(props) {
+  return (
+    <ErrorProvider>
+      <AuthProvider>
+        <BaseAppContent {...props} />
+      </AuthProvider>
+    </ErrorProvider>
+  );
 }

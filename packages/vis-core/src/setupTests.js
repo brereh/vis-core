@@ -4,6 +4,7 @@
 // learn more: https://github.com/testing-library/jest-dom
 import '@testing-library/jest-dom';
 import 'jest-axe/extend-expect';
+import { VIS_CORE_BUILD_ENV_KEYS } from './buildInfo';
 
 // Polyfill for TextEncoder/TextDecoder
 import { TextEncoder, TextDecoder } from 'util';
@@ -21,6 +22,8 @@ global.importMeta = {
     VITE_PUBLIC_URL: '/',
     VITE_APP_MAP_API_TOKEN: 'test-token',
     VITE_PROD_OR_DEV: 'development',
+    [VIS_CORE_BUILD_ENV_KEYS.version]: '0.15.0-test',
+    [VIS_CORE_BUILD_ENV_KEYS.commitHash]: 'abcdef123456',
   }
 };
 
