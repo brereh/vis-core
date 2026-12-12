@@ -7,6 +7,18 @@ import { components } from "react-select";
  * Adds native browser tooltip support for truncated multi-value chips.
  */
 export const selectComponents = {
+  // react-select names the remove button after the chip's rendered children, which read
+  // "Remove [object Object]" when the label is formatted; name it after the option's label.
+  MultiValueRemove: (props) => {
+    const label = typeof props.data?.label === "string" ? props.data.label : "";
+    return React.createElement(components.MultiValueRemove, {
+      ...props,
+      innerProps: {
+        ...props.innerProps,
+        "aria-label": label ? `Remove ${label}` : "Remove",
+      },
+    });
+  },
   MultiValueLabel: (props) => {
     const label =
       typeof props.data?.label === "string"

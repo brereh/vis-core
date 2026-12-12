@@ -190,18 +190,18 @@ export const Dropdown = ({ filter, onChange, disabled, excludeValue }) => {
   const prevOptionsRef = useRef([]);
   const prevSelectedOptionsRef = useRef(null);
   const [isAllSelected, setIsAllSelected] = useState(false);
-  // The animated chip wrapper fixes each chip's width, which cuts long labels off in the narrow
-  // docked column, so docked selects keep react-select's plain chips (and wrap their labels).
-  // The animated ValueContainer goes too: it keeps a removed chip until the chip's exit animation
-  // reports back, which a plain chip never does, so deselected values would stay on screen.
-  const animatedComponents = useMemo(() => {
-    const { MultiValue, ValueContainer, ...animated } = makeAnimated();
-    return {
-      ...animated,
-      ...(dockedSelectOptions ? {} : { MultiValue, ValueContainer }),
+  // Docked selects use none of react-select's animated value components. The animated chip
+  // wrapper fixes each chip's width (cutting long labels off in the narrow column), and the
+  // animated ValueContainer, SingleValue, Placeholder and MultiValue only work together: each
+  // value shows or leaves when the container's transition tells it to, so mixing animated and
+  // plain parts leaves removed chips on screen or hides the selected value altogether.
+  const animatedComponents = useMemo(
+    () => ({
+      ...(dockedSelectOptions ? {} : makeAnimated()),
       ...selectComponents,
-    };
-  }, [dockedSelectOptions]);
+    }),
+    [dockedSelectOptions]
+  );
 
   const baseOptions = useMemo(() => {
     return filter.values.values
