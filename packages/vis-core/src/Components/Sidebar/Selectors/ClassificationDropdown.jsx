@@ -47,6 +47,7 @@ export const ClassificationDropdown = ({
         info={"Select classification method for map data"}
       />
       <Select
+        aria-label="Classification method"
         components={animatedComponents}
         options={options}
         value={

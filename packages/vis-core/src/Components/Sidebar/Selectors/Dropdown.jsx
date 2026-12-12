@@ -432,6 +432,7 @@ export const Dropdown = ({ filter, onChange, disabled, excludeValue }) => {
   return (
     <StyledDropdown>
       <Select
+        aria-label={filter.filterName || filter.paramName}
         components={animatedComponents}
         options={options}
         value={selectedOptions}

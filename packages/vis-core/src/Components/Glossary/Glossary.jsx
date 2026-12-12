@@ -157,6 +157,7 @@ export const Glossary = ({ dataDictionary, bgColor, fontColor, location }) => {
     <GlossaryContainer>
       Get help/explanation using the search box:
       <Select
+        aria-label="Search glossary"
         styles={selectStyles}
         options={options}
         placeholder="Search glossary..."

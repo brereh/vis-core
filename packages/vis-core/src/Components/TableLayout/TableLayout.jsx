@@ -427,6 +427,7 @@ export function TableLayout({ config }) {
                       {column?.filter && (
                         <HeaderFilterWrapper>
                           <SimpleDropdown
+                            ariaLabel={`Filter ${column?.header ?? column?.accessor}`}
                             options={getColumnFilterOptions(column?.accessor)}
                             value={filterValues[column?.accessor] || ""}
                             onChange={(value) =>

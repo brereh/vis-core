@@ -184,6 +184,7 @@ export function SendScenarios({ config }) {
       <AddRow>
         <SelectWrap style={{ minWidth: 240 }}>
           <Select
+            aria-label="Scenarios to send"
             styles={selectStyles}
             options={scenarioOptions}
             value={selectedScenarios}

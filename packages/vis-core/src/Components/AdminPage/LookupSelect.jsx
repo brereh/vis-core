@@ -50,7 +50,7 @@ function formatOptionLabel(option, meta) {
  * @param {boolean} [props.multi] - Whether several options may be selected at once.
  * @returns {JSX.Element} The lookup dropdown.
  */
-export function LookupSelect({ options, value, onChange, placeholder, disabled, multi }) {
+export function LookupSelect({ options, value, onChange, placeholder, disabled, multi, ariaLabel }) {
   const theme = useTheme();
   const selectStyles = useMemo(
     () => makeSelectStyles(theme, { minHeight: 36, fontSize: "0.85rem", borderColor: "#94a3b8" }),
@@ -74,6 +74,7 @@ export function LookupSelect({ options, value, onChange, placeholder, disabled, 
   return (
     <SelectWrap>
       <Select
+        aria-label={ariaLabel ?? placeholder ?? "Select a value"}
         styles={selectStyles}
         options={options}
         value={selected}

@@ -20,7 +20,7 @@ const DropdownWrapper = styled.div`
  * @param {string} [props.placeholder="Filter..."] - Placeholder text displayed when no value is selected.
  * @returns {JSX.Element} The rendered SimpleDropdown component.
  */
-export const SimpleDropdown = ({ options, value, onChange, placeholder = "Filter..." }) => {
+export const SimpleDropdown = ({ options, value, onChange, placeholder = "Filter...", ariaLabel }) => {
   const theme = useTheme();
   const selectStyles = useMemo(() => {
     const base = makeSelectStyles(theme, { minHeight: 32, fontSize: '0.875rem', borderColor: '#d1d5db' });
@@ -55,6 +55,7 @@ export const SimpleDropdown = ({ options, value, onChange, placeholder = "Filter
   return (
     <DropdownWrapper>
       <Select
+        aria-label={ariaLabel ?? placeholder}
         styles={selectStyles}
         options={formattedOptions}
         value={selectedValue}

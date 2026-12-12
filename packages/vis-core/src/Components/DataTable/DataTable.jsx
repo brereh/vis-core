@@ -584,7 +584,8 @@ export function DataTable({
 
       <MeasureHost ref={measureHostRef} />
 
-      <ScrollX>
+      {/* Focusable so keyboard users can scroll a table wider than its container. */}
+      <ScrollX tabIndex={0} role="region" aria-label={caption || "Table"}>
         <StyledTable ref={tableRef} id={tableId}>
           {caption ? (
             <caption>
@@ -671,6 +672,7 @@ export function DataTable({
                       style={getColumnWidthStyle(idx)}
                     >
                       <Select
+                        aria-label={`Filter ${c.header ?? c.accessor}`}
                         classNamePrefix="rs"
                         isClearable
                         isMulti
