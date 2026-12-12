@@ -154,15 +154,26 @@ const BrandGlobalStyles = createGlobalStyle`
  * @param {React.ReactNode} props.children - The app content
  * @returns {JSX.Element} The AppContext provider
  */
-function RoleAwareAppContextProvider({ appConfig, appName, isAuthRequired, children }) {
+/** App config keys passed to public pages (sign-in, unauthorised) before the full config loads. */
+const PUBLIC_CONFIG_KEYS = [
+  "title",
+  "loginLogoImage",
+  "loginLogoAlt",
+  "loginText",
+  "showCookieBanner",
+  "footer",
+];
+
+function RoleAwareAppContextProvider({ appConfig, publicConfig = null, appName, isAuthRequired, children }) {
   // Role checks read the token cookie; `token` is the dependency that signals it changed.
   const { token } = useAuth();
 
   const contextValue = useMemo(() => {
     if (!appConfig) {
       return {
+        ...publicConfig,
         appName,
-        title: appName,
+        title: publicConfig?.title ?? appName,
         appPages: [],
         adminPage: null,
         navbarLinks: [],
@@ -194,7 +205,7 @@ function RoleAwareAppContextProvider({ appConfig, appName, isAuthRequired, child
       appPages: visibleAppPages,
       navbarLinks,
     };
-  }, [appConfig, appName, isAuthRequired, token]);
+  }, [appConfig, publicConfig, appName, isAuthRequired, token]);
 
   return (
     <AppContext.Provider value={contextValue}>
@@ -233,6 +244,8 @@ function BaseAppContent({
 }) {
 
   const [appConfig, setAppConfig] = useState(null);
+  // Keys from the app config that public pages (sign-in) can use before anyone signs in.
+  const [publicConfig, setPublicConfig] = useState(null);
   const effectiveTheme = useMemo(() => mergeThemeWithBrandDefaults(theme),[theme]);
   const { dispatch } = useContext(ErrorContext);
   const location = useLocation();
@@ -305,6 +318,23 @@ function BaseAppContent({
      */
 
     if (isPublicRoute) {
+      // The full config also fetches the API schema, which needs a signed-in user. Public pages
+      // read only static keys from the config module: the sign-in branding and the cookie banner.
+      const loadPublicConfig = async () => {
+        try {
+          const load = configLoader()?.[`./configs/${appName}/appConfig.js`];
+          const config = load ? (await load()).appConfig : null;
+          if (!config) return;
+          setPublicConfig(
+            Object.fromEntries(
+              PUBLIC_CONFIG_KEYS.filter((key) => key in config).map((key) => [key, config[key]])
+            )
+          );
+        } catch {
+          // Public pages fall back to their defaults.
+        }
+      };
+      loadPublicConfig();
       return;
     }
 
@@ -403,6 +433,7 @@ function BaseAppContent({
   const sharedContent = showAppLayout ? (
     <RoleAwareAppContextProvider
       appConfig={appConfig}
+      publicConfig={publicConfig}
       appName={appName}
       isAuthRequired={isAuthRequired}
     >
