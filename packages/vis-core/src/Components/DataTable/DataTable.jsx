@@ -671,6 +671,7 @@ export function DataTable({
                       style={getColumnWidthStyle(idx)}
                     >
                       <Select
+                        aria-label={`Filter ${c.header ?? c.accessor}`}
                         classNamePrefix="rs"
                         isClearable
                         isMulti

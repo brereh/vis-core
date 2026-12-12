@@ -99,6 +99,7 @@ export const ColourSchemeDropdown = ({
     <>
       <SelectorLabel text="Colour scheme" />
       <Select
+        aria-label={layerName ? `Colour scheme for ${layerName}` : "Colour scheme"}
         id={"colors-" + layerName}
         components={animatedComponents}
         options={options}

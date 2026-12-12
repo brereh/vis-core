@@ -716,6 +716,7 @@ export function SVGGalleryManager({ config = {} }) {
               <FormGroup key={filter.paramName}>
                 <Label>{filter.filterName}</Label>
                 <Select
+                  aria-label={filter.filterName}
                   options={reactSelectOptions}
                   value={selectedOption}
                   onChange={(option) => handleFilterChange(filter, option?.value ?? null)}

@@ -103,6 +103,7 @@ export const RecordSelector = ({
     <SelectorContainer>
       <SelectorLabel>Select Record ({records.length} available)</SelectorLabel>
       <Select
+        aria-label="Select a record"
         options={options}
         value={selectedOption}
         onChange={handleChange}

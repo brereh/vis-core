@@ -289,6 +289,7 @@ export function EditTable({ table }) {
                     }
                     disabled={mutating}
                     multi={c.name === multiSelectColumn}
+                    ariaLabel={humaniseHeader(c.name)}
                   />
                 ) : (
                   <FieldInput

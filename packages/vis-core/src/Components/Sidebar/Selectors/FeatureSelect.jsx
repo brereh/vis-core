@@ -42,7 +42,7 @@ export const CustomValueContainer = ({ children, ...props }) => {
  * @param {boolean} props.isClearable - Whether the select input can be cleared.
  * @returns {JSX.Element} The rendered FeatureSelect component.
  */
-export const FeatureSelect = ({ layerPath, value, onChange, isMulti = false, placeholder, isClearable = false }) => {
+export const FeatureSelect = ({ layerPath, value, onChange, isMulti = false, placeholder, isClearable = false, ariaLabel }) => {
   const theme = useTheme();
   const dockedSelectOptions = useDockedSelectOptions();
   const selectStyles = useMemo(() => {
@@ -85,6 +85,7 @@ export const FeatureSelect = ({ layerPath, value, onChange, isMulti = false, pla
   return (
     <Container>
       <Select
+        aria-label={ariaLabel ?? placeholder ?? "Select a feature"}
         isMulti={isMulti}
         isClearable={isClearable}
         options={options}

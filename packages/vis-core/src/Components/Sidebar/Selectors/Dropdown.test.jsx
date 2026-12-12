@@ -144,4 +144,13 @@ describe("Dropdown component test", () => {
     await waitFor(() => expect(screen.queryByText("Second Option")).not.toBeInTheDocument());
     expect(screen.getByText("First Option")).toBeInTheDocument();
   });
+
+  it("names its input after the filter, for screen readers", () => {
+    render(
+      <FilterContext.Provider value={createMockFilterContext()}>
+        <Dropdown filter={{ ...props.filter, filterName: "Time period" }} onChange={jest.fn()} />
+      </FilterContext.Provider>
+    );
+    expect(screen.getByRole("combobox", { name: "Time period" })).toBeInTheDocument();
+  });
 });
