@@ -28,7 +28,7 @@ const RowCountSection = styled.div`
 
 const ResetButton = styled.button`
   padding: 6px 12px;
-  background: #6b46c1;
+  background: ${({ theme }) => theme?.colors?.primary || theme?.primary || "var(--palette-navy, #0d0f3d)"};
   color: #fff;
   border: none;
   border-radius: 4px;
@@ -37,8 +37,8 @@ const ResetButton = styled.button`
   cursor: pointer;
   transition: background 0.2s;
 
-  &:hover {
-    background: #5a3a9e;
+  &:hover:not(:disabled) {
+    filter: brightness(1.15);
   }
 
   &:disabled {
@@ -79,14 +79,18 @@ const Table = styled.table`
   background: #fff;
 `;
 
+// Same look as the Admin page tables: theme primary header with an accent rule, compact rows.
 const TableHeaderCell = styled.th`
   text-align: left;
   padding: 0;
-  background: #6b46c1;
-  border: 1px solid #5a3a9e;
+  background: ${({ theme }) => theme?.colors?.primary || theme?.primary || "var(--palette-navy, #0d0f3d)"};
+  border-right: 1px solid rgba(255, 255, 255, 0.15);
+  border-bottom: 2px solid ${({ theme }) => theme?.colors?.accent || "var(--palette-teal, #00dec6)"};
   color: #fff;
-  font-weight: 600;
-  font-size: 0.875rem;
+  font-weight: 700;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
   white-space: nowrap;
   position: sticky;
   top: 0;
@@ -95,30 +99,42 @@ const TableHeaderCell = styled.th`
 `;
 
 const HeaderContent = styled.div`
-  padding: 12px 16px;
+  padding: 10px 14px;
   display: flex;
   flex-direction: column;
   gap: 8px;
 `;
 
 const HeaderTitle = styled.div`
-  font-weight: 600;
+  font-weight: 700;
   color: #fff;
 `;
 
 const HeaderFilterWrapper = styled.div`
+  /* The header's capitals and tracking are for its title only, not the filter's values. */
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 400;
+
   & .dropdown-container {
     background: #fff;
   }
 `;
 
 const TableDataCell = styled.td`
-  padding: 12px 16px;
-  border: 1px solid #e5e7eb;
-  color: #1f2937;
-  font-size: 0.875rem;
+  padding: 9px 14px;
+  border-bottom: 1px solid #e2e8f0;
+  color: ${({ theme }) => theme?.colors?.text || "var(--text-icon, #0d0f3d)"};
+  font-size: 0.85rem;
   background: #fff;
+  white-space: nowrap;
   text-align: ${props => props.$isNumeric ? 'right' : 'left'};
+
+  a {
+    font-size: inherit;
+    color: ${({ theme }) => theme?.colors?.primary || theme?.primary || "var(--palette-navy, #0d0f3d)"};
+    font-weight: 600;
+  }
 
   tr:hover & {
     background-color: #f9fafb;
@@ -170,7 +186,10 @@ const EmptyStateMessage = styled.div`
  * @param {string} props.config.columns[].accessor - Property name to access data in each row.
  * @param {string} props.config.columns[].header - Display name for the column header.
  * @param {boolean} [props.config.columns[].filter] - Whether to show a filter dropdown for this column.
- * @param {string} [props.config.columns[].type] - Data type of the column (e.g., 'boolean').
+ * @param {string} [props.config.columns[].type] - Data type of the column: 'boolean', or 'date' for
+ *   ISO dates shown in `locale`.
+ * @param {string} [props.config.columns[].locale] - BCP 47 locale for 'date' columns, e.g. 'en-GB'.
+ * @param {Object} [props.config.columns[].labels] - Display labels for coded values, e.g. { passed: "Passed" }.
  * @param {string} [props.config.columns[].linkTemplate] - In-app path the cell links to, with
  *   `{field}` placeholders filled from the row, for example `/sites/{id}`.
  * @returns {JSX.Element} The rendered TableLayout component.
@@ -219,6 +238,24 @@ export function TableLayout({ config }) {
       return value ? "Yes" : "No";
     }
     
+    // Display labels for coded values, e.g. { passed: "Passed" }.
+    if (column?.labels && Object.prototype.hasOwnProperty.call(column.labels, value)) {
+      return column.labels[value];
+    }
+
+    // ISO dates in the column's locale (e.g. "en-GB"), read as UTC so the day never shifts.
+    if (column?.type === 'date') {
+      const date = new Date(`${String(value).slice(0, 10)}T00:00:00Z`);
+      if (!Number.isNaN(date.getTime())) {
+        return date.toLocaleDateString(column.locale, {
+          day: "2-digit",
+          month: "2-digit",
+          year: "numeric",
+          timeZone: "UTC",
+        });
+      }
+    }
+
     // Handle column type-specific formatting
     if (column?.type === 'boolean') {
       // Convert string representations of booleans
