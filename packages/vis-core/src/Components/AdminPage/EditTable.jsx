@@ -224,8 +224,12 @@ export function EditTable({ table }) {
         <StatusMessage>Loading…</StatusMessage>
       ) : (
         <>
+          {/* Keyboard users scroll the table with the arrow keys once it has focus. */}
           <TableWrap
             ref={scrollRef}
+            tabIndex={0}
+            role="region"
+            aria-label={`${table.displayName ?? table.tableName} table`}
             aria-busy={refreshing}
             $scroll={rows.length > maxRows}
             $maxRows={maxRows}
