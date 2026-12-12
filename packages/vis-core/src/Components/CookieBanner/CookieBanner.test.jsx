@@ -36,6 +36,18 @@ describe("CookieBanner", () => {
     });
   });
 
+  it("shows nothing when the app config sets showCookieBanner to false", () => {
+    Cookies.get.mockReturnValue(undefined);
+
+    render(
+      <AppContext.Provider value={{ showCookieBanner: false }}>
+        <CookieBanner />
+      </AppContext.Provider>
+    );
+
+    expect(screen.queryByLabelText("Cookie consent")).not.toBeInTheDocument();
+  });
+
   it("falls back to default cookie policy URL when AppContext link is missing", () => {
     Cookies.get.mockReturnValue(undefined);
 
