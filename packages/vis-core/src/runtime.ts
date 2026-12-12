@@ -1,4 +1,5 @@
 // One and only place that stores runtime config for the whole package.
+import { readVisCoreBuildInfoFromEnv } from "./buildInfo";
 
 let mapApiToken = '';
 
@@ -8,7 +9,9 @@ type Mode = 'production' | 'development' | '';
 // In Jest: uses global importMeta injected by jest.config.js  
 // In Vite/runtime: uses import.meta.env (transformed by Babel)
 declare const importMeta: any;
-const env = typeof importMeta !== 'undefined' ? importMeta.env : {};
+const env = typeof importMeta !== 'undefined'
+  ? importMeta.env
+  : (import.meta as any)?.env ?? {};
 
 let runtimeEnv: {
   prodOrDev: Mode;
@@ -16,11 +19,17 @@ let runtimeEnv: {
   apiBaseDomainDev: string;
   appName: string;
 } = {
-  prodOrDev: (import.meta as any)?.env?.VITE_PROD_OR_DEV ?? '',
-  apiBaseDomain: (import.meta as any)?.env?.VITE_API_BASE_DOMAIN ?? '',
-  apiBaseDomainDev: (import.meta as any)?.env?.VITE_API_BASE_DOMAIN_DEV ?? '',
-  appName: (import.meta as any)?.env?.VITE_APP_NAME ?? '',
+  prodOrDev: env.VITE_PROD_OR_DEV ?? '',
+  apiBaseDomain: env.VITE_API_BASE_DOMAIN ?? '',
+  apiBaseDomainDev: env.VITE_API_BASE_DOMAIN_DEV ?? '',
+  appName: env.VITE_APP_NAME ?? '',
 };
+
+const visCoreBuildInfo = readVisCoreBuildInfoFromEnv(env);
+
+if (typeof window !== 'undefined') {
+  (window as any).__TFN_VIS_CORE_BUILD_INFO__ = visCoreBuildInfo;
+}
 
 // ---- setters / getters ----
 export const setAppName = (v: string) => { runtimeEnv.appName = v || ''; };
@@ -47,3 +56,4 @@ export const getApiBaseDomainDev = () => runtimeEnv.apiBaseDomainDev;
 
 // Optional tiny debug helper (remove later if you like)
 export const __runtimeSnapshot = () => ({ ...runtimeEnv, mapApiToken });
+export const getVisCoreRuntimeBuildInfo = () => ({ ...visCoreBuildInfo });

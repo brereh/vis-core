@@ -244,9 +244,13 @@ export const MapLayout = () => {
       ordered.forEach((filter) => {
         filter.actions.forEach((actionObj) => {
           // The value FilterContext was initialised with (which includes a remembered map view),
-          // else the persisted state or default value.
+          // else the persisted state or default value. Dual maps' map-click filters keep their
+          // default: the filter state holds one value, which must not go to both sides.
+          const isDualMapClick = filter.type === "map" && filter.visualisations?.[0]?.includes("Side");
           let defaultValue =
-            filter.id in filterState ? filterState[filter.id] : getInitialFilterValue(filter);
+            filter.id in filterState && !isDualMapClick
+              ? filterState[filter.id]
+              : getInitialFilterValue(filter);
 
           let sides = "";
           if (filter.filterName.includes("Left")) sides = "left";
@@ -481,6 +485,11 @@ export const MapLayout = () => {
           });
         });
       } else {
+        // On dual maps, DualMaps dispatches map-click filters itself, with each side's own
+        // feature. The filter state holds a single value, so re-dispatching it here would
+        // overwrite one side with the other side's feature.
+        if (filter.type === "map") return;
+
         filter.actions.forEach((action) => {
           let sides = "";
 

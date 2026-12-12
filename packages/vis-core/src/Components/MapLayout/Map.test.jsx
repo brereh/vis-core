@@ -2,6 +2,7 @@ import { render, screen, act } from "@testing-library/react";
 import { FilterContext } from "contexts/FilterContext";
 import { MapContext } from "contexts/MapContext";
 import { useMap } from "hooks/useMap";
+import { recordSliderOpacity } from "utils/map";
 import { api } from "services";
 import { registerInitialBaseSources } from "../../map/baseSources";
 
@@ -65,6 +66,25 @@ import Map from "./Map";
 import { DockedLayoutContext } from "contexts/DockedLayoutContext";
 import { ThemeProvider } from "styled-components";
 import { get } from "lodash";
+
+const triggerMouseMoveFrame = (handler, event) => {
+  const frames = [];
+  const requestAnimationFrameSpy = jest
+    .spyOn(window, "requestAnimationFrame")
+    .mockImplementation((callback) => {
+      frames.push(callback);
+      return frames.length;
+    });
+
+  try {
+    act(() => {
+      handler(event);
+      while (frames.length) frames.shift()();
+    });
+  } finally {
+    requestAnimationFrameSpy.mockRestore();
+  }
+};
 
 const OriginalPopupClass = (() => {
   class Popup {
@@ -220,6 +240,7 @@ const getZoom = jest.fn();
 const querySourceFeatures = jest.fn();
 const addLayer = jest.fn();
 const setLayoutProperty = jest.fn();
+const getLayoutProperty = jest.fn();
 const fitBounds = jest.fn();
 const panTo = jest.fn();
 const setStyle = jest.fn();
@@ -247,6 +268,7 @@ beforeEach(() => {
     },
   });
   getLayer.mockReturnValue(true);
+  getLayoutProperty.mockReturnValue("visible");
   useMap.mockReturnValue({
     map: {
       addControl,
@@ -262,6 +284,7 @@ beforeEach(() => {
       querySourceFeatures,
       addLayer,
       setLayoutProperty,
+      getLayoutProperty,
       fitBounds,
       panTo,
       setStyle,
@@ -431,6 +454,7 @@ describe("Hooks tests", () => {
       setFilter,
       setFeatureState,
       setLayoutProperty,
+      getLayoutProperty,
       once,
       setStyle,
     });
@@ -773,10 +797,8 @@ describe("Tests of handleMapHover function", () => {
       </ThemeProvider>
     );
 
-    expect(queryRenderedFeatures).toHaveBeenCalledWith(
-      { x: 42, y: 1337 },
-      { layers: ["first"] }
-    );
+    // Searched outward from the pointer like hover, starting at the point itself.
+    expect(queryRenderedFeatures).toHaveBeenCalledWith([42, 1337], { layers: ["first"] });
 
     expect(setFeatureState).toHaveBeenCalledWith(
       { source: "source", id: "id", sourceLayer: "source-layer" },
@@ -917,6 +939,8 @@ describe("Tests of handleMapHover function", () => {
         point: { x: 100, y: 200 },
         lngLat: { lng: 0, lat: 0 },
       });
+      // Hover runs on the next animation frame.
+      jest.advanceTimersByTime(16);
     });
 
     act(() => {
@@ -955,6 +979,300 @@ describe("Tests of handleMapHover function", () => {
         </FilterContext.Provider>
       </ThemeProvider>
     );
+  });
+});
+
+describe("handleMapHover skips hidden layers", () => {
+  const renderMap = () => {
+    render(
+      <ThemeProvider theme={theme}>
+        <FilterContext.Provider value={mockFilterContext}>
+          <MapContext.Provider value={mockMapContext}>
+            <Map {...props} />
+          </MapContext.Provider>
+        </FilterContext.Provider>
+      </ThemeProvider>
+    );
+    const mousemoveCall = on.mock.calls.find((call) => call[0] === "mousemove");
+    triggerMouseMoveFrame(mousemoveCall[1], {
+      point: { x: 100, y: 200 },
+      lngLat: { lng: 2.3522, lat: 48.8566 },
+    });
+  };
+
+  beforeEach(() => {
+    // Desktop browser: the mousemove handler is only attached on non-touch devices
+    window.matchMedia = jest.fn().mockImplementation((query) => ({
+      matches: false,
+      media: query,
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+    }));
+    mockMapContext = {
+      ...mockMapContext,
+      state: {
+        ...mockMapContext.state,
+        layers: {
+          visibleLayer: { shouldHaveTooltipOnHover: true, hoverNulls: true },
+          hiddenLayer: { shouldHaveTooltipOnHover: true, hoverNulls: true },
+        },
+      },
+    };
+    on.mockImplementation(() => {});
+    getLayer.mockReturnValue(true);
+    queryRenderedFeatures.mockReturnValue([
+      {
+        id: "feature-1",
+        layer: { id: "visibleLayer", source: "source", "source-layer": "source-layer" },
+        state: { value: 15 },
+        properties: { name: "name" },
+      },
+    ]);
+    useMap.mockReturnValue({
+      map: {
+        addControl,
+        on,
+        getCanvas,
+        off,
+        getLayer,
+        getLayoutProperty,
+        queryRenderedFeatures,
+        setFilter,
+        setFeatureState,
+        getZoom,
+      },
+      isMapReady: true,
+    });
+  });
+
+  it("does not query a layer or its spider overlays when visibility is 'none'", () => {
+    getLayoutProperty.mockImplementation((layerId) =>
+      layerId.startsWith("hiddenLayer") ? "none" : "visible"
+    );
+
+    renderMap();
+
+    expect(queryRenderedFeatures).toHaveBeenCalledWith(expect.anything(), {
+      layers: ["visibleLayer", "visibleLayer-spider", "visibleLayer-spider-links"],
+    });
+    expect(setFeatureState).toHaveBeenCalledWith(
+      { source: "source", id: "feature-1", sourceLayer: "source-layer" },
+      { hover: true }
+    );
+  });
+
+  it("produces no hover effect when every hoverable layer is hidden", () => {
+    getLayoutProperty.mockReturnValue("none");
+
+    renderMap();
+
+    expect(on).toHaveBeenCalledWith("mousemove", expect.any(Function));
+    expect(queryRenderedFeatures).not.toHaveBeenCalled();
+    expect(setFeatureState).not.toHaveBeenCalledWith(expect.anything(), { hover: true });
+  });
+});
+
+describe("handleMapHover ignores invisible no-data features", () => {
+  const NULL_GATED_OPACITY = ["case", ["==", ["feature-state", "value"], null], 0, 0.65];
+  const getPaintProperty = jest.fn();
+  const makeFeature = (id, layerId, state) => ({
+    id,
+    layer: { id: layerId, source: `${layerId}-source`, "source-layer": "source-layer" },
+    state,
+    properties: { name: "name" },
+  });
+  const renderWithLayers = (layers) => {
+    mockMapContext = {
+      ...mockMapContext,
+      state: { ...mockMapContext.state, layers },
+    };
+    render(
+      <ThemeProvider theme={theme}>
+        <FilterContext.Provider value={mockFilterContext}>
+          <MapContext.Provider value={mockMapContext}>
+            <Map {...props} />
+          </MapContext.Provider>
+        </FilterContext.Provider>
+      </ThemeProvider>
+    );
+    const mousemoveCall = on.mock.calls.find((call) => call[0] === "mousemove");
+    triggerMouseMoveFrame(mousemoveCall[1], {
+      point: { x: 100, y: 200 },
+      lngLat: { lng: 2.3522, lat: 48.8566 },
+    });
+  };
+  const expectHoverOn = (layerId, id) =>
+    expect(setFeatureState).toHaveBeenCalledWith(
+      { source: `${layerId}-source`, id, sourceLayer: "source-layer" },
+      { hover: true }
+    );
+
+  beforeEach(() => {
+    // Desktop browser: the mousemove handler is only attached on non-touch devices
+    window.matchMedia = jest.fn().mockImplementation((query) => ({
+      matches: false,
+      media: query,
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+    }));
+    on.mockImplementation(() => {});
+    // Only the base layers exist, so no spider overlays are added to the query
+    getLayer.mockImplementation((layerId) =>
+      layerId.includes("-spider") ? undefined : { type: "fill" }
+    );
+    getPaintProperty.mockReturnValue(NULL_GATED_OPACITY);
+    useMap.mockReturnValue({
+      map: {
+        addControl,
+        on,
+        getCanvas,
+        off,
+        getLayer,
+        getLayoutProperty,
+        getPaintProperty,
+        queryRenderedFeatures,
+        setFilter,
+        setFeatureState,
+        getZoom,
+      },
+      isMapReady: true,
+    });
+  });
+
+  it("gives no hover effect to an invisible no-data feature", () => {
+    queryRenderedFeatures.mockReturnValue([makeFeature(1, "zones", {})]);
+
+    renderWithLayers({ zones: { shouldHaveTooltipOnHover: true, isStylable: true } });
+
+    expect(queryRenderedFeatures).toHaveBeenCalled();
+    expect(setFeatureState).not.toHaveBeenCalledWith(expect.anything(), { hover: true });
+  });
+
+  it("still hovers a feature with data on the same layer", () => {
+    queryRenderedFeatures.mockReturnValue([makeFeature(1, "zones", { value: 5 })]);
+
+    renderWithLayers({ zones: { shouldHaveTooltipOnHover: true, isStylable: true } });
+
+    expectHoverOn("zones", 1);
+  });
+
+  it("hovers an invisible no-data feature when hoverNulls is true", () => {
+    queryRenderedFeatures.mockReturnValue([makeFeature(1, "zones", {})]);
+
+    renderWithLayers({
+      zones: { shouldHaveTooltipOnHover: true, isStylable: true, hoverNulls: true },
+    });
+
+    expectHoverOn("zones", 1);
+  });
+
+  it("still hovers a no-data feature that the layer draws visibly", () => {
+    getPaintProperty.mockReturnValue(0.65);
+    queryRenderedFeatures.mockReturnValue([makeFeature(1, "boundaries", {})]);
+
+    renderWithLayers({ boundaries: { shouldHaveTooltipOnHover: true, isStylable: false } });
+
+    expectHoverOn("boundaries", 1);
+  });
+
+  it("gives no highlight to a no-data feature when hoverNulls is false", () => {
+    getPaintProperty.mockReturnValue(0.65);
+    queryRenderedFeatures.mockReturnValue([makeFeature(1, "zones", {})]);
+
+    renderWithLayers({ zones: { shouldHaveTooltipOnHover: true, hoverNulls: false } });
+
+    expect(queryRenderedFeatures).toHaveBeenCalled();
+    expect(setFeatureState).not.toHaveBeenCalledWith(expect.anything(), { hover: true });
+  });
+
+  it("lets a visible feature be hovered through an invisible one with the same id", () => {
+    queryRenderedFeatures.mockReturnValue([
+      makeFeature(1, "topLayer", {}),
+      makeFeature(1, "bottomLayer", { value: 5 }),
+    ]);
+
+    renderWithLayers({
+      topLayer: { shouldHaveTooltipOnHover: true, isStylable: true },
+      bottomLayer: { shouldHaveTooltipOnHover: true, isStylable: true },
+    });
+
+    expectHoverOn("bottomLayer", 1);
+  });
+
+  describe("with the opacity slider at 0", () => {
+    const ZEROED_OPACITY = ["case", ["==", ["feature-state", "value"], null], 0, 0];
+    const setSliderToZero = (layerId) => {
+      getPaintProperty.mockReturnValue(ZEROED_OPACITY);
+      recordSliderOpacity(useMap().map, layerId, 0);
+    };
+    const expectNoHover = () => {
+      expect(queryRenderedFeatures).toHaveBeenCalled();
+      expect(setFeatureState).not.toHaveBeenCalledWith(expect.anything(), { hover: true });
+    };
+
+    it("gives no hover effect to a feature with data", () => {
+      setSliderToZero("zones");
+      queryRenderedFeatures.mockReturnValue([makeFeature(1, "zones", { value: 5 })]);
+
+      renderWithLayers({ zones: { shouldHaveTooltipOnHover: true, isStylable: true } });
+
+      expectNoHover();
+    });
+
+    it("gives no hover effect to a no-data feature even when hoverNulls is true", () => {
+      setSliderToZero("zones");
+      queryRenderedFeatures.mockReturnValue([makeFeature(1, "zones", {})]);
+
+      renderWithLayers({
+        zones: { shouldHaveTooltipOnHover: true, isStylable: true, hoverNulls: true },
+      });
+
+      expectNoHover();
+    });
+
+    it("gives no hover effect to a spider overlay point of that layer", () => {
+      setSliderToZero("stations");
+      queryRenderedFeatures.mockReturnValue([makeFeature(1, "stations-spider", { value: 5 })]);
+
+      renderWithLayers({ stations: { shouldHaveTooltipOnHover: true } });
+
+      expectNoHover();
+    });
+
+    it("lets a feature on another layer still be hovered", () => {
+      setSliderToZero("zones");
+      queryRenderedFeatures.mockReturnValue([
+        makeFeature(1, "zones", { value: 5 }),
+        makeFeature(2, "stations", { value: 5 }),
+      ]);
+
+      renderWithLayers({
+        zones: { shouldHaveTooltipOnHover: true, isStylable: true },
+        stations: { shouldHaveTooltipOnHover: true },
+      });
+
+      expectHoverOn("stations", 2);
+    });
+
+    it("hovers again once the slider moves back up", () => {
+      setSliderToZero("zones");
+      recordSliderOpacity(useMap().map, "zones", 0.3);
+      getPaintProperty.mockReturnValue(["case", ["==", ["feature-state", "value"], null], 0, 0.3]);
+      queryRenderedFeatures.mockReturnValue([makeFeature(1, "zones", { value: 5 })]);
+
+      renderWithLayers({ zones: { shouldHaveTooltipOnHover: true, isStylable: true } });
+
+      expectHoverOn("zones", 1);
+    });
+
+    it("still hovers a layer that is invisible by design, as the slider never touched it", () => {
+      getPaintProperty.mockReturnValue(0);
+      queryRenderedFeatures.mockReturnValue([makeFeature(1, "originZones", {})]);
+
+      renderWithLayers({ originZones: { shouldHaveTooltipOnHover: true, isStylable: false } });
+
+      expectHoverOn("originZones", 1);
+    });
   });
 });
 
@@ -1217,6 +1535,89 @@ describe("handleZoom function tests", () => {
       },
     });
   });
+
+  it("keeps labels hidden when zoomed in but the parent layer is hidden", () => {
+    getZoom.mockReturnValue(14); // 14 > 12
+    getLayoutProperty.mockReturnValue("none");
+    render(
+      <ThemeProvider theme={theme}>
+        <FilterContext.Provider value={mockFilterContext}>
+          <MapContext.Provider value={mockMapContext}>
+            <Map {...props} />
+          </MapContext.Provider>
+        </FilterContext.Provider>
+      </ThemeProvider>
+    );
+    expect(getLayoutProperty).toHaveBeenCalledWith("id", "visibility");
+    expect(setLayoutProperty).toHaveBeenCalledWith("id-label", "visibility", "none");
+    expect(setLayoutProperty).not.toHaveBeenCalledWith("id-label", "visibility", "visible");
+  });
+
+  it("does not create the label layer when the parent layer is hidden", () => {
+    getLayer.mockImplementation((id) => (id === "id-label" ? null : true));
+    getZoom.mockReturnValue(14); // 14 > 12
+    getLayoutProperty.mockReturnValue("none");
+    render(
+      <ThemeProvider theme={theme}>
+        <FilterContext.Provider value={mockFilterContext}>
+          <MapContext.Provider value={mockMapContext}>
+            <Map {...props} />
+          </MapContext.Provider>
+        </FilterContext.Provider>
+      </ThemeProvider>
+    );
+    expect(addLayer).not.toHaveBeenCalledWith(
+      expect.objectContaining({ id: "id-label" })
+    );
+  });
+
+  it("creates the label layer with text-opacity 0 when the parent layer is zeroed by the slider", () => {
+    getLayer.mockImplementation((id) => (id === "id-label" ? null : { type: "fill" }));
+    getZoom.mockReturnValue(14);
+    const testMap = {
+      addControl,
+      on,
+      once,
+      getCanvas,
+      off,
+      getLayer,
+      queryRenderedFeatures,
+      setFilter,
+      setFeatureState,
+      getZoom,
+      querySourceFeatures,
+      addLayer,
+      setLayoutProperty,
+      getLayoutProperty,
+      getPaintProperty: jest.fn(() => 0),
+      fitBounds,
+      panTo,
+      setStyle,
+    };
+    useMap.mockReturnValue({
+      map: testMap,
+      isMapReady: true,
+      knownBaseSourceIds: { current: new Set(["default"]) },
+    });
+    recordSliderOpacity(testMap, "id", 0);
+    render(
+      <ThemeProvider theme={theme}>
+        <FilterContext.Provider value={mockFilterContext}>
+          <MapContext.Provider value={mockMapContext}>
+            <Map {...props} />
+          </MapContext.Provider>
+        </FilterContext.Provider>
+      </ThemeProvider>
+    );
+    expect(addLayer).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "id-label",
+        paint: expect.objectContaining({
+          "text-opacity": ["case", expect.any(Array), 0, 0],
+        }),
+      })
+    );
+  });
 });
 
 describe("Pan and centre map", () => {
@@ -1425,12 +1826,71 @@ describe("mouseLeaveCallback function test", () => {
         point: { x: 100, y: 200 },
         lngLat: { lng: 2.3522, lat: 48.8566 },
       });
+      // Hover runs on the next animation frame.
+      jest.advanceTimersByTime(16);
     });
 
     expect(setFeatureState).toHaveBeenCalledWith(
       { source: "test-source", id: 123, sourceLayer: "test-source-layer" },
       { hover: true }
     );
+  });
+
+  it("coalesces a burst of mouse moves into one hover pass per frame", async () => {
+    render(
+      <ThemeProvider theme={theme}>
+        <FilterContext.Provider value={mockFilterContext}>
+          <MapContext.Provider value={mockMapContext}>
+            <Map {...props} />
+          </MapContext.Provider>
+        </FilterContext.Provider>
+      </ThemeProvider>
+    );
+    const mousemoveCallback = on.mock.calls.find((call) => call[0] === "mousemove")[1];
+    // Let anything the mocked on() triggered during render settle first.
+    await act(async () => {
+      jest.advanceTimersByTime(16);
+    });
+    queryRenderedFeatures.mockClear();
+
+    await act(async () => {
+      for (let i = 0; i < 5; i++) {
+        mousemoveCallback({ point: { x: 100 + i, y: 200 }, lngLat: { lng: 2.35, lat: 48.85 } });
+      }
+    });
+    expect(queryRenderedFeatures).not.toHaveBeenCalled();
+
+    await act(async () => {
+      jest.advanceTimersByTime(16);
+    });
+    expect(queryRenderedFeatures).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a pending hover pass when the mouse leaves the map", async () => {
+    render(
+      <ThemeProvider theme={theme}>
+        <FilterContext.Provider value={mockFilterContext}>
+          <MapContext.Provider value={mockMapContext}>
+            <Map {...props} />
+          </MapContext.Provider>
+        </FilterContext.Provider>
+      </ThemeProvider>
+    );
+    const mousemoveCallback = on.mock.calls.find((call) => call[0] === "mousemove")[1];
+    const mouseLeaveCallback = canvasMock.addEventListener.mock.calls.find(
+      (call) => call[0] === "mouseleave"
+    )[1];
+    await act(async () => {
+      jest.advanceTimersByTime(16);
+    });
+    queryRenderedFeatures.mockClear();
+
+    await act(async () => {
+      mousemoveCallback({ point: { x: 100, y: 200 }, lngLat: { lng: 2.35, lat: 48.85 } });
+      mouseLeaveCallback();
+      jest.advanceTimersByTime(16);
+    });
+    expect(queryRenderedFeatures).not.toHaveBeenCalled();
   });
 });
 
@@ -1580,5 +2040,55 @@ describe("Map style toggle and transformStyle", () => {
     expect(normalTown.paint["text-color"]).toBe("#1f1f1f");
     expect(normalTown.paint["text-halo-color"]).toBe("rgba(255, 255, 255, 0.9)");
     expect(normalTown.paint["text-halo-width"]).toBe(1.25);
+  });
+});
+
+describe("layer listener cleanup", () => {
+  it("removes the click and cursor listeners it adds for click-tooltip layers, however often it re-runs", () => {
+    on.mockReset();
+    // Desktop, so click tooltips are registered.
+    window.matchMedia = jest.fn().mockImplementation((query) => ({
+      matches: false,
+      media: query,
+      addListener: jest.fn(),
+      removeListener: jest.fn(),
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+    }));
+    const contextWithLayers = (n) => ({
+      ...mockMapContext,
+      state: {
+        ...mockMapContext.state,
+        // A new layers object each time, as a data update would give, re-runs the effect.
+        layers: {
+          clickable: { shouldHaveTooltipOnClick: true, bufferSize: n },
+          labelled: { shouldHaveLabel: true },
+        },
+      },
+    });
+    const tree = (context) => (
+      <ThemeProvider theme={theme}>
+        <FilterContext.Provider value={mockFilterContext}>
+          <MapContext.Provider value={context}>
+            <Map {...props} />
+          </MapContext.Provider>
+        </FilterContext.Provider>
+      </ThemeProvider>
+    );
+
+    const { rerender, unmount } = render(tree(contextWithLayers(1)));
+    rerender(tree(contextWithLayers(2)));
+    rerender(tree(contextWithLayers(3)));
+    unmount();
+
+    const key = (args) => args.map((a) => (typeof a === "function" ? a : String(a)));
+    const removed = off.mock.calls.map(key);
+    const layerScoped = on.mock.calls.filter(
+      ([event, layer]) => ["mouseenter", "mouseleave"].includes(event) && layer === "clickable"
+    );
+    expect(layerScoped.length).toBeGreaterThan(0);
+    [...layerScoped, ...on.mock.calls.filter(([event]) => event === "zoomend")].forEach((args) => {
+      expect(removed).toContainEqual(key(args));
+    });
   });
 });

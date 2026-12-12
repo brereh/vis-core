@@ -1,4 +1,5 @@
 import { roundToSignificantFigures } from "./math";
+import { getHoverLayerSpecs } from "../map/hoverStyle";
 import chroma from "chroma-js";
 import { 
   jenksBreaks, 
@@ -806,8 +807,6 @@ const calculateLineWidth = (bins, functionType, binValue) => {
 
   let width;
 
-  console.log(functionType);
-
   if (functionType === "root") {
     // get maximum value and normalise each value  
     const maxAbs = Math.max(...bins.map(b => Math.abs(b)));
@@ -1282,102 +1281,9 @@ export const getLayerStyle = (geometryType) => {
  * @returns {Object} The style configuration object for the hover layer.
  */
 export const getHoverLayerStyle = (geometryType, layerConfig = {}) => {
-  const hasCustomOffset = layerConfig.defaultLineOffset !== undefined && layerConfig.defaultLineOffset !== null;
-  switch (geometryType) {
-    case "polygon":
-      return {
-        id: "",
-        type: "line",
-        paint: {
-          "line-color": ["case", ["boolean", ["feature-state", "hover"], false], "red", "transparent"],
-          "line-width": [
-            "interpolate",
-            ["linear"],
-            ["zoom"],
-            // Specify zoom levels and corresponding line widths
-            5,
-            1, // At zoom level 5, line width will be 1
-            10,
-            2, // At zoom level 10, line width will be 2
-            15,
-            4, // At zoom level 15, line width will be 4
-            20,
-            8, // At zoom level 20, line width will be 8
-          ],
-        }
-      };
-    case "line":
-      return {
-        id: "",
-        type: "line",
-        paint: {
-          "line-color": ["case", ["boolean", ["feature-state", "hover"], false], "red", "transparent"],
-          "line-opacity": 0.8,
-          "line-width": [
-            "interpolate",
-            ["linear"],
-            ["zoom"],
-            // Specify zoom levels and corresponding line widths
-            5,
-            2, // At zoom level 5, line width will be 1
-            10,
-            4, // At zoom level 10, line width will be 2
-            15,
-            8, // At zoom level 15, line width will be 4
-            20,
-            16, // At zoom level 20, line width will be 8
-          ],
-          "line-offset": hasCustomOffset
-            ? layerConfig.defaultLineOffset
-            : [
-                "interpolate",
-                ["linear"],
-                ["zoom"],
-                // Specify zoom levels and corresponding line offsets - increased for better gap
-                5,
-                -2, // At zoom level 5, line offset increased to -2
-                10,
-                -4, // At zoom level 10, line offset increased to -4
-                15,
-                -8, // At zoom level 15, line offset increased to -8
-                20,
-                -12, // At zoom level 20, line offset increased to -12
-              ],
-        }
-      };
-    case "point":
-      return {
-        id: "",
-        type: "circle",
-        paint: {
-          "circle-radius": 5,
-          "circle-color": ["case", ["boolean", ["feature-state", "hover"], false], "red", "transparent"],
-        }
-      };
-    case "symbol":
-      return {
-        id: "",
-        type: "symbol",
-        source: "",
-        "source-layer": "",
-        layout: {
-          "icon-image": ["concat", ["get", "icon_name"], "-hover"],
-          "icon-size": 1.2,
-          "icon-allow-overlap": true,
-          "icon-ignore-placement": true
-        },
-        paint: {
-          "icon-opacity": [
-            "case",
-            ["boolean", ["feature-state", "hover"], false],
-            1,
-            0
-          ]
-        }
-      }
-    default:
-      return {};
-  }
+  const specs = getHoverLayerSpecs(geometryType, { basePaint: layerConfig?.customPaint });
+  const core = specs[specs.length - 1];
+  return core ? { id: "", ...core.layer } : {};
 };
 
 /**
@@ -1389,108 +1295,14 @@ export const getHoverLayerStyle = (geometryType, layerConfig = {}) => {
  * @returns {Object} The style configuration object for the selected layer.
  */
 export const getSelectedLayerStyle = (layerType) => {
-  switch (layerType) {
-    case "fill":
-    case "polygon":
-      // Handle fill layers (polygons) by drawing an outline
-      return {
-        id: "",
-        type: "line",
-        paint: {
-          "line-color": [
-            "case",
-            ["==", ["feature-state", "selected"], true],
-            "#f00",
-            "transparent",
-          ],
-          "line-width": 2,
-        },
-      };
-    case "line":
-      // Handle line layers
-      return {
-        id: "",
-        type: "line",
-        paint: {
-          "line-color": [
-            "case",
-            ["boolean", ["feature-state", "selected"], false],
-            "#f00",
-            "transparent",
-          ],
-          "line-width": 4,
-        },
-      };
-    case "symbol":
-      // Handle symbol layers (e.g., icons or labels)
-      return {
-        id: "",
-        type: "symbol",
-        source: "",
-        "source-layer": "",
-        layout: {
-          "icon-image": ["concat", ["get", "icon_name"], "-select"],
-          "icon-size": 1.2,
-          "icon-allow-overlap": true,
-          "icon-ignore-placement": true
-        },
-        paint: {
-          "icon-opacity": [
-            "case",
-            ["boolean", ["feature-state", "selected"], false],
-            1,
-            0
-          ],
-          "text-color": [
-            "case",
-            ["boolean", ["feature-state", "selected"], false],
-            "#f00",
-            "#000",
-          ],
-          "icon-color": [
-            "case",
-            ["boolean", ["feature-state", "selected"], false],
-            "#f00",
-            "#000",
-          ],
-        },
-      };
-    case "circle":
-    case "point":
-      // Handle point layers
-      return {
-        id: "",
-        type: "circle",
-        paint: {
-          "circle-radius": [
-            "interpolate",
-            ["linear"],
-            ["zoom"],
-            0, 2,
-            12, 8,
-            22, 15
-          ],
-          "circle-color": [
-            "case",
-            ["==", ["feature-state", "selected"], true],
-            "blue",
-            "transparent",
-          ],
-          "circle-opacity": 0.75,
-          "circle-stroke-width": 2,
-          "circle-stroke-color": [
-            "case",
-            ["==", ["feature-state", "selected"], true],
-            "black",
-            "transparent"
-          ],
-        },
-      };
-    default:
-      // Handle other layer types if necessary
-      console.warn(`Unhandled layer type: ${layerType}`);
-      return {}; // Return empty object if the layer type is not supported
+  const geometryType = { fill: "polygon", circle: "point" }[layerType] ?? layerType;
+  const specs = getHoverLayerSpecs(geometryType, { kind: "selected" });
+  const core = specs[specs.length - 1];
+  if (!core) {
+    console.warn(`Unhandled layer type: ${layerType}`);
+    return {};
   }
+  return { id: "", ...core.layer };
 };
 
 /**
@@ -1512,6 +1324,110 @@ export const getSourceLayer = (map, layerId) => {
  */
 export const getFeatureStateValue = (feature) => {
   return feature?.state?.value;
+};
+
+/**
+ * Returns true if the layer exists on the map and is not hidden via
+ * `layout.visibility: "none"`.
+ *
+ * `map.getLayer()` alone is not enough to decide whether a layer can be
+ * interacted with, as it still returns layers that the user has switched off.
+ * `queryRenderedFeatures` can also still return the layer's features until the
+ * next frame after it is hidden.
+ *
+ * @param {Object} map - The MapLibre map instance.
+ * @param {string} layerId - The layer ID to check.
+ * @returns {boolean} True if the layer exists and is visible.
+ */
+export const isLayerVisibleOnMap = (map, layerId) => {
+  if (!map?.getLayer(layerId)) return false;
+  return map.getLayoutProperty?.(layerId, "visibility") !== "none";
+};
+
+/**
+ * Returns true if a layer currently draws features that have no data at zero
+ * opacity, which makes those features invisible.
+ *
+ * This reads the live paint value instead of relying on the layer's config, so
+ * it stays correct for layers that draw no-data features visibly, such as
+ * "polygon-categorical" styles, non-stylable layers and custom app paint.
+ *
+ * @param {Object} map - The MapLibre map instance.
+ * @param {string} layerId - The layer ID to check.
+ * @param {Object} [layerConfig] - The layer's page configuration.
+ * @returns {boolean} True if no-data features on this layer are invisible.
+ */
+export const isNoDataHiddenByPaint = (map, layerId, layerConfig) => {
+  const layerType = map?.getLayer(layerId)?.type;
+  if (!["fill", "line", "circle"].includes(layerType)) return false;
+
+  const opacity = map.getPaintProperty?.(layerId, getOpacityProperty(layerType));
+  if (opacity === 0) return Boolean(layerConfig?.isStylable);
+  if (!Array.isArray(opacity) || opacity[0] !== "case" || opacity[2] !== 0) return false;
+
+  const condition = JSON.stringify(opacity[1]);
+  return condition.includes('["feature-state","value"]') && condition.includes("null");
+};
+
+// Layers the user has set to 0 with the opacity slider, per map. This can't be read from
+// the paint value alone, because some layers are invisible by design so that they can be
+// hovered and clicked, and those must keep working.
+const layersZeroedBySlider = new WeakMap();
+
+/**
+ * Records a new opacity slider value for a layer on a map.
+ *
+ * @param {Object} map - The MapLibre map instance.
+ * @param {string} layerId - The ID of the layer the slider controls.
+ * @param {number} opacity - The new slider value.
+ */
+export const recordSliderOpacity = (map, layerId, opacity) => {
+  if (opacity !== 0) {
+    layersZeroedBySlider.get(map)?.delete(layerId);
+    return;
+  }
+  if (!layersZeroedBySlider.has(map)) layersZeroedBySlider.set(map, new Set());
+  layersZeroedBySlider.get(map).add(layerId);
+};
+
+/**
+ * Returns true if the user has set a layer to 0 with the opacity slider, which makes
+ * the whole layer invisible. Also checks the live opacity, so an out-of-date record
+ * can't block hover on a layer that is being drawn.
+ *
+ * @param {Object} map - The MapLibre map instance.
+ * @param {string} layerId - The layer ID to check. For a spider layer, pass its base layer.
+ * @returns {boolean} True if the slider has made this layer invisible.
+ */
+export const isLayerZeroedBySlider = (map, layerId) => {
+  if (!layersZeroedBySlider.get(map)?.has(layerId)) return false;
+
+  const layerType = map.getLayer(layerId)?.type;
+  if (!layerType) return false;
+
+  // The slider only changes the last value of an opacity expression
+  const opacity = map.getPaintProperty(layerId, getOpacityProperty(layerType));
+  return (Array.isArray(opacity) ? opacity[opacity.length - 1] : opacity) === 0;
+};
+
+/**
+ * Decides whether a feature under the cursor should get hover effects and a
+ * tooltip. Features with data are always hoverable. For a feature with no data:
+ * 1. `shouldHaveHoverOnlyOnData: true` on the layer excludes it.
+ * 2. Otherwise an explicit `hoverNulls` on the layer decides.
+ * 3. Otherwise it is excluded only if the layer draws it invisibly.
+ *
+ * @param {Object} map - The MapLibre map instance.
+ * @param {Object} feature - The feature returned by `queryRenderedFeatures`.
+ * @param {Object} [layerConfig] - The page configuration of the feature's layer.
+ * @returns {boolean} True if the feature should respond to hover.
+ */
+export const isFeatureHoverable = (map, feature, layerConfig) => {
+  const value = getFeatureStateValue(feature);
+  if (value !== null && value !== undefined) return true;
+  if (layerConfig?.shouldHaveHoverOnlyOnData) return false;
+  if (typeof layerConfig?.hoverNulls === "boolean") return layerConfig.hoverNulls;
+  return !isNoDataHiddenByPaint(map, feature.layer.id, layerConfig);
 };
 
 /**

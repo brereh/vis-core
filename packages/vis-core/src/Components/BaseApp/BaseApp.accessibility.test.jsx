@@ -9,6 +9,11 @@ jest.mock("js-cookie", () => ({
 
 jest.mock("utils", () => ({
   loadBands: jest.fn(() => Promise.resolve([])),
+  getAnalyticsConsent: jest.fn(() => null),
+  setAnalyticsConsent: jest.fn(),
+  applyClarityConsent: jest.fn(),
+  ANALYTICS_CONSENT_ACCEPTED: "accepted",
+  ANALYTICS_CONSENT_REJECTED: "rejected",
 }));
 
 jest.mock("jwt-decode", () => ({
@@ -58,11 +63,22 @@ jest.mock("layouts", () => ({
   Dashboard: ({ children }) => <div>{children}</div>,
 }));
 
-jest.mock("contexts", () => ({
-  AppContext: { Provider: ({ children }) => children },
-  AuthProvider: ({ children }) => children,
-  ErrorProvider: ({ children }) => children,
-}));
+jest.mock("contexts", () => {
+  const React = jest.requireActual("react");
+  const mockDispatch = jest.fn();
+  const ErrorContext = React.createContext({ dispatch: mockDispatch });
+  return {
+    AppContext: { Provider: ({ children }) => children },
+    AuthProvider: ({ children }) => children,
+    useAuth: () => ({ token: "" }),
+    ErrorContext,
+    ErrorProvider: ({ children }) => (
+      <ErrorContext.Provider value={{ dispatch: mockDispatch }}>
+        {children}
+      </ErrorContext.Provider>
+    ),
+  };
+});
 
 jest.mock("hocs", () => ({
   withRoleValidation: jest.fn((Component) => Component),
