@@ -60,6 +60,11 @@ jobs:
         run: |
           cd packages/vis-core
           npm run lint:circular
+      
+      - name: Check that the package builds
+        run: |
+          cd packages/vis-core
+          npm run build
 
   publish:
     needs: test_job
@@ -95,11 +100,6 @@ jobs:
         run: |
           cd packages/vis-core
           npm ci
-
-      - name: Build package
-        run: |
-          cd packages/vis-core
-          npm run build
 
       - name: Run semantic-release
         run: npx semantic-release

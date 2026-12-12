@@ -1,12 +1,74 @@
 import { defineConfig } from "vite";
 import react from '@vitejs/plugin-react';
 import dts from "vite-plugin-dts";
+import { execSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import path from "node:path";
+import {
+  UNKNOWN_BUILD_VALUE,
+  VIS_CORE_BUILD_ENV_KEYS,
+  readBuildValue,
+} from "./src/buildInfo.js";
+
+const readVisCoreVersion = () => {
+  const explicitVersion = readBuildValue(process.env[VIS_CORE_BUILD_ENV_KEYS.version]);
+  if (explicitVersion !== UNKNOWN_BUILD_VALUE) {
+    return explicitVersion;
+  }
+
+  const npmVersion = readBuildValue(process.env.npm_package_version);
+  if (npmVersion !== UNKNOWN_BUILD_VALUE) {
+    return npmVersion;
+  }
+
+  try {
+    const packageJsonPath = path.resolve(__dirname, "package.json");
+    const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8"));
+    return readBuildValue(packageJson?.version);
+  } catch (error) {
+    console.warn("[vis-core] Failed to resolve package version for build metadata.", error);
+    return UNKNOWN_BUILD_VALUE;
+  }
+};
+
+const readVisCoreCommitHash = () => {
+  const explicitCommitHash = readBuildValue(process.env[VIS_CORE_BUILD_ENV_KEYS.commitHash]);
+  if (explicitCommitHash !== UNKNOWN_BUILD_VALUE) {
+    return explicitCommitHash.slice(0, 12);
+  }
+
+  const githubSha = readBuildValue(process.env.GITHUB_SHA);
+  if (githubSha !== UNKNOWN_BUILD_VALUE) {
+    return githubSha.slice(0, 12);
+  }
+
+  try {
+    const commitHash = execSync("git rev-parse --short=12 HEAD", {
+      cwd: __dirname,
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+      .toString()
+      .trim();
+    return readBuildValue(commitHash);
+  } catch (error) {
+    console.warn("[vis-core] Failed to resolve git commit hash for build metadata.", error);
+    return UNKNOWN_BUILD_VALUE;
+  }
+};
+
+const visCoreBuildInfo = {
+  version: readVisCoreVersion(),
+  commitHash: readVisCoreCommitHash(),
+};
 
 // @ts-ignore - using vite for build only, not for testing
 export default defineConfig(({ command }) => ({
   // Explicitly disable test mode to prevent vitest from running
   ...(command === 'serve' || command === 'build' ? {} : { test: undefined }),
+  define: {
+    [`import.meta.env.${VIS_CORE_BUILD_ENV_KEYS.version}`]: JSON.stringify(visCoreBuildInfo.version),
+    [`import.meta.env.${VIS_CORE_BUILD_ENV_KEYS.commitHash}`]: JSON.stringify(visCoreBuildInfo.commitHash),
+  },
   plugins: [
     react(),
     dts({

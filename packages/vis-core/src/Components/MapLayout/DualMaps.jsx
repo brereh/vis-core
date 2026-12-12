@@ -12,8 +12,17 @@ import { api } from "services";
 
 import { useBaseMapTransition } from "hooks/useBaseMapTransition";
 import { getBaseMap } from "../../map/baseMaps";
+import { SELECTED_COLOURS, syncHoverLayers } from "../../map/hoverStyle";
+import {
+  pickNearestFeature,
+  pointerTolerance,
+  queryNearestRenderedFeatures,
+} from "../../map/hoverPicking";
 import {
   getSourceLayer,
+  isFeatureHoverable,
+  isLayerVisibleOnMap,
+  isLayerZeroedBySlider,
   numberWithCommas,
   replacePlaceholders,
   buildDefaultTooltip,
@@ -66,6 +75,81 @@ const StyledMapContainer = styled.div`
   }
 `;
 
+const SIDES = ["left", "right"];
+
+// Gap between the cursor and the hover tooltip, so the tooltip doesn't sit on the hovered feature.
+const HOVER_POPUP_OFFSET = 14;
+
+const SELECTED_FEATURE_LAYER = "selected-feature-layer";
+const SELECTED_FEATURE_SOURCE = "selected-feature-source";
+
+/**
+ * Replaces the selection highlight on a map with the given feature, or just removes it when
+ * there is no feature.
+ *
+ * A feature with an id is selected through feature state, which the layer's own `-select` layer
+ * draws (as Map.jsx does). That draws the whole feature, not the tile-clipped piece, and is cheap:
+ * adding a layer on an existing vector source would make MapLibre reload every tile of it.
+ * Features without an id fall back to a GeoJSON copy in a temporary layer.
+ *
+ * @param {maplibregl.Map} map - The map to update.
+ * @param {Object|null} feature - The rendered feature to highlight, or null to clear.
+ * @param {Object|null} previous - The feature-state target this returned last time, if any.
+ * @returns {Object|null} The feature-state target now selected, to pass back as `previous`.
+ */
+const highlightSelectedFeature = (map, feature, previous) => {
+  if (previous && map.getSource(previous.source)) {
+    map.setFeatureState(previous, { selected: false });
+  }
+  if (map.getLayer(SELECTED_FEATURE_LAYER)) {
+    map.removeLayer(SELECTED_FEATURE_LAYER);
+  }
+  if (map.getSource(SELECTED_FEATURE_SOURCE)) {
+    map.removeSource(SELECTED_FEATURE_SOURCE);
+  }
+  if (!feature) return null;
+
+  if (feature.id != null && feature.layer.source) {
+    const target = {
+      source: feature.layer.source,
+      ...(feature.layer["source-layer"] && { sourceLayer: feature.layer["source-layer"] }),
+      id: feature.id,
+    };
+    syncHoverLayers(map, feature.layer.id);
+    map.setFeatureState(target, { selected: true });
+    return target;
+  }
+
+  // Here is where we should use the colourSchemeSelectionColour[state.color_scheme]
+  // for the circle paintProp, however we currently dont have full functionality.
+  let paintProp = {};
+  if (feature.layer.type === "circle") {
+    paintProp = {
+      "circle-radius": 6,
+      "circle-opacity": 0,
+      "circle-stroke-width": 2.5,
+      "circle-stroke-color": SELECTED_COLOURS.light.core,
+    };
+  } else if (feature.layer.type === "fill") {
+    paintProp = {
+      "fill-color": SELECTED_COLOURS.light.core,
+      "fill-opacity": 0.5,
+    };
+  }
+
+  map.addSource(SELECTED_FEATURE_SOURCE, {
+    type: "geojson",
+    data: feature.toJSON(),
+  });
+  map.addLayer({
+    id: SELECTED_FEATURE_LAYER,
+    type: feature.layer.type,
+    source: SELECTED_FEATURE_SOURCE,
+    paint: paintProp,
+  });
+  return null;
+};
+
 /**
  * DualMaps component that renders two synchronized maps side by side using MapLibre GL and handles layers,
  * including hover and click interactions.
@@ -101,15 +185,30 @@ const DualMaps = (props) => {
 
   const { dispatch: filterDispatch } = useFilterContext();
 
-  const maps = { left: leftMap, right: rightMap };
+  // Memoised so the callbacks and effects that depend on it don't re-run on every render.
+  const maps = React.useMemo(() => ({ left: leftMap, right: rightMap }), [leftMap, rightMap]);
   const popups = { left: null, right: null };
-  const listenerCallbackRef = useRef({});
   const hoverIdRef = useRef({ left: {}, right: {} });
 
   // Refs to manage hover state
   const hoverEventIdRef = useRef(0);
   const hoverInfoRef = useRef({ left: {}, right: {} });
   const prevHoveredFeaturesRef = useRef({ left: [], right: [] });
+
+  // Clicks pick the feature the hover shows on that side: the same nearest-first search, the
+  // same distance, and the hovered feature kept while the pointer is on it.
+  const pickClickedFeature = (side, point, layerIds) => {
+    const map = maps[side];
+    if (!map || !point || !layerIds.length) return null;
+    const tolerance = pointerTolerance(layerIds.map((layerId) => state.layers[layerId]));
+    const hovered = prevHoveredFeaturesRef.current[side] ?? [];
+    const isHovered = hovered.length
+      ? (feature) => hovered.some((prev) => prev.layerId === feature.layer?.id && prev.featureId === feature.id)
+      : null;
+    return pickNearestFeature(map, point, layerIds, tolerance, () => true, isHovered);
+  };
+  // Feature-state target of each side's clicked feature, so the next click can unselect it.
+  const selectedFeatureRef = useRef({ left: null, right: null });
 
   /**
    * Generates HTML for metadata section of tooltips
@@ -151,10 +250,10 @@ const DualMaps = (props) => {
       const otherMap = maps[otherMapType];
       if (!map || !otherMap || !e.point) return;
 
-      // Get layers that have shouldHaveTooltipOnHover set to true and are available on the map
+      // Get layers that have shouldHaveTooltipOnHover set to true and are visible on the map.
       const hoverableLayers = Object.keys(state.layers).filter(
         (layerId) =>
-          state.layers[layerId].shouldHaveTooltipOnHover && map.getLayer(layerId)
+          state.layers[layerId].shouldHaveTooltipOnHover && isLayerVisibleOnMap(map, layerId)
       );
 
       if (hoverableLayers.length === 0) {
@@ -173,29 +272,8 @@ const DualMaps = (props) => {
         return;
       }
 
-      // Determine the maximum bufferSize among the layers
-      const BUFFER_FLOOR = 3; // Minimum buffer size in pixels
-      
-      // Calculate buffer with line width offset to extend from line edge
-      const maxBufferSize = Math.max(
-        BUFFER_FLOOR,
-        ...hoverableLayers.map(
-          (layerId) => {
-            const layer = state.layers[layerId];
-            const baseBuffer = layer.bufferSize ?? 0;
-            
-            // For line layers, add half the line width to buffer so it extends from edge
-            if (layer.geometryType === 'line' && layer.mapLayer?.paint?.['line-width']) {
-              const lineWidth = layer.mapLayer.paint['line-width'];
-              // Handle both constant and expression-based line widths
-              const width = typeof lineWidth === 'number' ? lineWidth : 7.5; // Use max default if expression
-              return baseBuffer + (width / 2);
-            }
-            
-            return baseBuffer;
-          }
-        )
-      );
+      // How far from the pointer a feature can be; clicks use the same distance.
+      const maxBufferSize = pointerTolerance(hoverableLayers.map((layerId) => state.layers[layerId]));
 
       // Get the event's geographical coordinates
       const lngLat = e.lngLat;
@@ -204,24 +282,40 @@ const DualMaps = (props) => {
       const pointOnLeftMap = maps.left.project(lngLat);
       const pointOnRightMap = maps.right.project(lngLat);
 
-      const bufferedPointLeft = [
-        [pointOnLeftMap.x - maxBufferSize, pointOnLeftMap.y - maxBufferSize],
-        [pointOnLeftMap.x + maxBufferSize, pointOnLeftMap.y + maxBufferSize],
-      ];
+      // Query features on both maps at the corresponding points. Nearest feature first, so the
+      // feature under the pointer beats a neighbour that is merely within tolerance; features
+      // that would not get a hover don't end the search.
+      const isHoverCandidate = (f) => {
+        const value = f.state?.value;
+        return !(
+          state.layers[f.layer?.id]?.shouldHaveHoverOnlyOnData &&
+          (value === null || value === undefined)
+        );
+      };
+      const isCurrentOn = (side) =>
+        prevHoveredFeaturesRef.current[side]?.length
+          ? (f) =>
+              prevHoveredFeaturesRef.current[side].some(
+                (prev) => prev.layerId === f.layer?.id && prev.featureId === f.id
+              )
+          : null;
+      const featuresOnLeftMap = queryNearestRenderedFeatures(
+        maps.left,
+        pointOnLeftMap,
+        hoverableLayers,
+        maxBufferSize,
+        isHoverCandidate,
+        isCurrentOn("left")
+      );
 
-      const bufferedPointRight = [
-        [pointOnRightMap.x - maxBufferSize, pointOnRightMap.y - maxBufferSize],
-        [pointOnRightMap.x + maxBufferSize, pointOnRightMap.y + maxBufferSize],
-      ];
-
-      // Query features on both maps at the corresponding points
-      const featuresOnLeftMap = maps.left.queryRenderedFeatures(bufferedPointLeft, {
-        layers: hoverableLayers,
-      });
-
-      const featuresOnRightMap = maps.right.queryRenderedFeatures(bufferedPointRight, {
-        layers: hoverableLayers,
-      });
+      const featuresOnRightMap = queryNearestRenderedFeatures(
+        maps.right,
+        pointOnRightMap,
+        hoverableLayers,
+        maxBufferSize,
+        isHoverCandidate,
+        isCurrentOn("right")
+      );
 
       // Prepare hover info for both maps
       const hoverData = {
@@ -247,20 +341,13 @@ const DualMaps = (props) => {
           return;
         }
 
-        // Filter features based on their individual layer's shouldHaveHoverOnlyOnData setting
-        const filteredFeatures = features.filter((feature) => {
-          const layerId = feature.layer.id;
-          const layerConfig = state.layers[layerId];
-          const shouldHaveHoverOnlyOnData = layerConfig?.shouldHaveHoverOnlyOnData ?? false;
-          const featureValue = feature.state.value;
-          
-          // If this layer has shouldHaveHoverOnlyOnData enabled, only include features with data
-          if (shouldHaveHoverOnlyOnData && (featureValue === null || featureValue === undefined)) {
-            return false; // Exclude this feature as it has no data
-          }
-          
-          return true; // Include this feature
-        });
+        // Filter out layers set to 0 with the slider, and no-data features that are invisible
+        // or that the layer opts out of hovering
+        const filteredFeatures = features.filter(
+          (feature) =>
+            !isLayerZeroedBySlider(map, feature.layer.id) &&
+            isFeatureHoverable(map, feature, state.layers[feature.layer.id])
+        );
 
         // If after filtering we have no features, cleanup and return
         if (filteredFeatures.length === 0) {
@@ -314,6 +401,8 @@ const DualMaps = (props) => {
               prevFeature.featureId === currFeature.featureId
           );
           if (!wasHovered) {
+            // Match the highlight to the layer's current width/size before showing it.
+            syncHoverLayers(map, currFeature.layerId);
             map.setFeatureState(
               {
                 source: currFeature.source,
@@ -384,15 +473,10 @@ const DualMaps = (props) => {
           const layerId = feature.layer.id;
           const layerConfig = state.layers[layerId];
           const customTooltip = layerConfig?.customTooltip;
-          const hoverNulls = layerConfig.hoverNulls ?? true;
           // Check if additional metadata should be appended
           const shouldIncludeMetadata = layerConfig?.hoverTipShouldIncludeMetadata;
-          const shouldHaveHoverOnlyOnData = layerConfig?.shouldHaveHoverOnlyOnData ?? false;
 
           const featureValue = feature.state.value;
-          if (!hoverNulls && (featureValue === null || featureValue === undefined)) {
-            return; // Skip this feature
-          }
 
           const featureName = feature.properties.name || "";
           const featureValueDisplay =
@@ -492,6 +576,7 @@ const DualMaps = (props) => {
             className: "custom-popup",
             closeButton: false,
             closeOnClick: false,
+            offset: HOVER_POPUP_OFFSET,
           })
             .setLngLat(coordinates)
             .setHTML(aggregatedHtml)
@@ -689,8 +774,11 @@ const DualMaps = (props) => {
       ["left", "right"].forEach((side) => {
         const map = maps[side];
         const mapZoomLevel = map.getZoom();
+        // Labels must never show while their parent layer is hidden
+        const parentHidden =
+          !!map.getLayer(layerId) && map.getLayoutProperty(layerId, 'visibility') === 'none';
 
-        if (mapZoomLevel <= labelZoomLevel) {
+        if (mapZoomLevel <= labelZoomLevel || parentHidden) {
           if (map.getLayer(`${layerId}-label`)) {
             map.setLayoutProperty(`${layerId}-label`, 'visibility', 'none');
           }
@@ -709,6 +797,8 @@ const DualMaps = (props) => {
               if (geometryType === 'LineString' || geometryType === 'MultiLineString') {
                 symbolPlacement = 'line';
               }
+
+              const labelOpacity = isLayerZeroedBySlider(map, layerId) ? 0 : 1;
 
               // Create the layer if it does not exist
               map.addLayer({
@@ -729,7 +819,9 @@ const DualMaps = (props) => {
                   'text-color': '#000000',  // Black text
                   'text-halo-color': '#ffffff',  // White halo for readability
                   'text-halo-width': 2.5,
-                  'text-opacity': labelNulls ? 1 : ['case', ["in", ["feature-state", "value"], ["literal", [null]]], 0, 1],
+                  'text-opacity': labelNulls
+                    ? labelOpacity
+                    : ['case', ["in", ["feature-state", "value"], ["literal", [null]]], 0, labelOpacity],
                 }
               });
             }
@@ -742,161 +834,149 @@ const DualMaps = (props) => {
     [maps]
   );
 
+  // Hover: one mousemove listener per map, registered once, calling the latest handleMapHover
+  // through a ref and coalescing moves to one per animation frame. handleMapHover works out the
+  // hoverable layers itself, so it doesn't need a listener per layer, nor re-registering whenever
+  // the layers or visualisations change.
+  const handleMapHoverRef = useRef(handleMapHover);
+  handleMapHoverRef.current = handleMapHover;
+
+  useEffect(() => {
+    if (!leftMap || !rightMap) return;
+
+    const registrations = [];
+    [["left", leftMap], ["right", rightMap]].forEach(([side, map]) => {
+      let frameId = null;
+      let lastEvent = null;
+      const onMouseMove = (e) => {
+        lastEvent = e;
+        if (frameId !== null) return;
+        frameId = requestAnimationFrame(() => {
+          frameId = null;
+          handleMapHoverRef.current(lastEvent, side);
+        });
+      };
+      // A hover pass still pending when the mouse leaves would re-hover a feature after leaving.
+      const cancelPendingHover = () => {
+        if (frameId !== null) cancelAnimationFrame(frameId);
+        frameId = null;
+      };
+      map.on("mousemove", onMouseMove);
+      map.on("mouseout", cancelPendingHover);
+      registrations.push(() => {
+        map.off("mousemove", onMouseMove);
+        map.off("mouseout", cancelPendingHover);
+        cancelPendingHover();
+      });
+    });
+
+    return () => registrations.forEach((unregister) => unregister());
+  }, [leftMap, rightMap]);
+
   useEffect(() => {
     if (!maps.left || !maps.right) return;
 
+    // Everything registered here is recorded so the cleanup removes exactly that.
+    const registrations = [];
+    const listen = (map, ...args) => {
+      map.on(...args);
+      registrations.push(() => map.off(...args));
+    };
+
     Object.keys(state.layers).forEach((layerId) => {
+      const layerData = state.layers[layerId];
       ["left", "right"].forEach((side) => {
         const map = maps[side];
-        if (state.layers[layerId].shouldHaveLabel) {
-          const layerData = state.layers[layerId];
+        if (layerData.shouldHaveLabel) {
           const zoomLevel = layerData.labelZoomLevel || 12;
-          const sourceLayer = layerData.sourceLayer;
-          const labelNulls = layerData.labelNulls;
-
-          const zoomHandler = () => handleZoom(zoomLevel, layerId, sourceLayer, labelNulls);
-          map.on('zoomend', zoomHandler);
-          if (!listenerCallbackRef.current[layerId]) {
-            listenerCallbackRef.current[layerId] = {};
-          }
-          listenerCallbackRef.current[layerId].zoomHandler = zoomHandler;
+          const zoomHandler = () =>
+            handleZoom(zoomLevel, layerId, layerData.sourceLayer, layerData.labelNulls);
+          listen(map, "zoomend", zoomHandler);
         }
-        if (state.layers[layerId].shouldHaveTooltipOnHover) {
-          const hoverCallback = (e) => handleMapHover(e, side);
-          map.on("mousemove", hoverCallback);
-          map.on("mouseleave", layerId, () => handleLayerLeave(layerId, side));
-          map.on("mouseenter", layerId, () => {
+        if (layerData.shouldHaveTooltipOnHover || layerData.shouldHaveTooltipOnClick) {
+          listen(map, "mouseenter", layerId, () => {
             map.getCanvas().style.cursor = "pointer";
           });
-          map.on("mouseleave", layerId, () => {
+          listen(map, "mouseleave", layerId, () => {
             map.getCanvas().style.cursor = "grab";
           });
-          if (!listenerCallbackRef.current[layerId]) {
-            listenerCallbackRef.current[layerId] = {};
-          }
-          listenerCallbackRef.current[layerId].hoverCallback = hoverCallback;
         }
-        if (state.layers[layerId].shouldHaveTooltipOnClick) {
-          const bufferSize = state.layers[layerId].bufferSize ?? 0;
-          const clickCallback = (e) => handleLayerClick(e, layerId, bufferSize);
-          map.on("click", clickCallback);
-          map.on("mouseenter", layerId, () => {
-            map.getCanvas().style.cursor = "pointer";
-          });
-          map.on("mouseleave", layerId, () => {
-            map.getCanvas().style.cursor = "grab";
-          });
-          if (!listenerCallbackRef.current[layerId]) {
-            listenerCallbackRef.current[layerId] = {};
-          }
-          listenerCallbackRef.current[layerId].clickCallback = clickCallback;
+        if (layerData.shouldHaveTooltipOnHover) {
+          listen(map, "mouseleave", layerId, () => handleLayerLeave(layerId, side));
+        }
+        if (layerData.shouldHaveTooltipOnClick) {
+          const bufferSize = layerData.bufferSize ?? 0;
+          listen(map, "click", (e) => handleLayerClick(e, layerId, bufferSize));
         }
       });
     });
 
-    return () => {
-      Object.keys(state.layers).forEach((layerId) => {
-        ["left", "right"].forEach((side) => {
-          const map = maps[side];
-          if (state.layers[layerId].shouldHaveTooltipOnClick) {
-            const { clickCallback, hoverCallback, zoomHandler } =
-              listenerCallbackRef.current[layerId];
-            map.off("click", clickCallback);
-            map.off("mousemove", hoverCallback);
-            map.off('zoomend', zoomHandler);
-          }
-          if (state.layers[layerId].shouldHaveLabel) {
-            const zoomHandler = listenerCallbackRef.current[layerId]?.zoomHandler;
-            map.off('zoomend', zoomHandler);
-          }
-        });
-      });
-    };
-  }, [maps, handleLayerLeave, state.layers, state.visualisations]);
+    return () => registrations.forEach((unregister) => unregister());
+  }, [maps, handleLayerLeave, handleZoom, state.layers, state.visualisations]);
 
   /**
-   * Handles map click events and dispatches actions based on the clicked feature.
+   * Handles map click events for `type: "map"` filters.
+   *
+   * Each side takes the feature under the clicked point on its own map, so the two sides can use
+   * different layers' features (e.g. different zoning systems) and each fetches its own data.
+   * A side with no feature under the point is cleared: its selection highlight is removed and its
+   * param is set to null. A click with no feature on either side is ignored.
    *
    * @property {Object} event - The event object containing information about the click event.
    */
   const handleMapClick = useCallback(
     (event) => {
-      if (!isMapReady || (!maps.left && !maps.right)) return;
+      if (!isMapReady || !maps.left || !maps.right) return;
 
       const point = event.point;
+      const clickedSide = event.target === maps.right ? "right" : "left";
 
       // Get all map filters
       const mapFilters = state.filters.filter(
         (filter) => filter.type === "map"
       );
 
-      // For each map filter, check if the clicked point has a feature from the layer
       mapFilters.forEach((filter) => {
-        ["left", "right"].forEach((side) => {
+        const featureBySide = {};
+        SIDES.forEach((side) => {
+          featureBySide[side] = pickClickedFeature(side, point, [filter.layer]);
+        });
+
+        if (!featureBySide.left && !featureBySide.right) return;
+
+        const valueBySide = {};
+        SIDES.forEach((side) => {
           const map = maps[side];
-          const features = map.queryRenderedFeatures(point, {
-            layers: [filter.layer],
+          const feature = featureBySide[side];
+          const value = feature ? feature.properties[filter.field] : null;
+          valueBySide[side] = value;
+
+          selectedFeatureRef.current[side] = highlightSelectedFeature(
+            map,
+            feature,
+            selectedFeatureRef.current[side]
+          );
+
+          filter.actions.forEach((action) => {
+            dispatch({
+              type: action.action,
+              payload: { filter, value, sides: side },
+            });
           });
-          if (features.length > 0) {
-            // Assuming the first feature is the one we're interested in
-            const feature = features[0];
-            const value = feature.properties[filter.field];
+        });
 
-            // Remove the previous selection layer if it exists
-            if (map.getLayer("selected-feature-layer")) {
-              map.removeLayer("selected-feature-layer");
-              map.removeSource("selected-feature-source");
-            }
-
-            let paintProp = {};
-
-            // Here is where we should use the colourSchemeSelectionColour[state.color_scheme]
-            // for the circle paintProp, however we currently dont have full functionality.
-
-            if (feature.layer.type == "circle") {
-              paintProp = {
-                "circle-radius": 6,
-                "circle-color": "green",
-                "circle-opacity": 0.75,
-                "circle-stroke-width": 2,
-                "circle-stroke-color": "black",
-              };
-            } else if (feature.layer.type == "fill") {
-              paintProp = {
-                "fill-color": "#f00",
-                "fill-opacity": 0.5,
-              };
-            }
-
-            // Add a new source and layer for the selected feature
-            map.addSource("selected-feature-source", {
-              type: "geojson",
-              data: feature.toJSON(),
-            });
-
-            map.addLayer({
-              id: "selected-feature-layer",
-              type: feature.layer.type,
-              source: "selected-feature-source",
-              paint: paintProp,
-            });
-
-            // Dispatch the action with the value from the clicked feature
-            filterDispatch({
-              type: 'SET_FILTER_VALUE',
-              payload: { filterId: filter.id, value },
-            });
-            filter.actions.map((action) => {
-              dispatch({
-                type: action.action,
-                payload: { filter, value, sides: "both" },
-              });
-            });
-          }
+        // The filter holds one value, so show the clicked side's (or the other side's if the
+        // clicked side had none).
+        filterDispatch({
+          type: 'SET_FILTER_VALUE',
+          payload: {
+            filterId: filter.id,
+            value: valueBySide[clickedSide] ?? valueBySide[clickedSide === "left" ? "right" : "left"],
+          },
         });
       });
     },
-    [isMapReady, maps, state.filters, dispatch]
+    [isMapReady, maps, state.filters, state.layers, dispatch, filterDispatch]
   );
 
   // Run once to set the state of the map

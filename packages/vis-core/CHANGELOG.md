@@ -1,3 +1,87 @@
+# [0.17.0](https://github.com/Transport-for-the-North/vis-core/compare/v0.16.0...v0.17.0) (2026-12-11)
+
+
+### Bug Fixes
+
+* accessible, consistent map hover and selection highlights ([#367](https://github.com/Transport-for-the-North/vis-core/issues/367)) ([3df2d7a](https://github.com/Transport-for-the-North/vis-core/commit/3df2d7ada6af390840e94b69361fc8322634ee74))
+* address review on zone boundary PR ([e8b06c2](https://github.com/Transport-for-the-North/vis-core/commit/e8b06c29c8b66c5ecb10e043958d741132e5fe8d))
+* addressed changes to metadata, moved HttpError, BaseApp test ([d4a4751](https://github.com/Transport-for-the-North/vis-core/commit/d4a475160dd85909f866ce5e03439e63b1789fe3))
+* block map hover on layers set to zero opacity ([f785505](https://github.com/Transport-for-the-North/vis-core/commit/f7855052edab0dd4bf2c59fe6e35d4d3d9d1ea3a))
+* caching issue meaning values not being rendered on map. ([598c7b0](https://github.com/Transport-for-the-North/vis-core/commit/598c7b02dcf752ef4eb3f66bf6ea64f6f83858af))
+* exclude invisible no-data features from map hover ([951f82f](https://github.com/Transport-for-the-North/vis-core/commit/951f82f5aef7c73509ee661ceb171cff4bcf66d8))
+* fix selected zone colouring not clipping to whole zone. ([dab31b3](https://github.com/Transport-for-the-North/vis-core/commit/dab31b362f297e92544b9659347414ff093cdc30))
+* give each side of a dual map its own clicked feature ([dc9748f](https://github.com/Transport-for-the-North/vis-core/commit/dc9748fdb2b8e537bb01e846b5cc0b9815742938))
+* handle runtime HTTP errors consistently in BaseApp ([b786532](https://github.com/Transport-for-the-North/vis-core/commit/b786532233e4d7da0017c6798cdac3f537eff0cd))
+* hide label layers when parent layer opacity is set to zero ([62e7b70](https://github.com/Transport-for-the-North/vis-core/commit/62e7b70fc00c2c830c6351a54c876000036ded51))
+* keep labels hidden when parent layer is hidden on zoom ([30a75d8](https://github.com/Transport-for-the-North/vis-core/commit/30a75d874568249186badda21ab37e75a1622267))
+* map/dual map hover tests. ([790c83b](https://github.com/Transport-for-the-North/vis-core/commit/790c83bd95bb5a0ee11bbcc448a1e2e6a82c0d4d))
+* merge in latest dev and update tests to allow ci/cd to perform. ([a900e8c](https://github.com/Transport-for-the-North/vis-core/commit/a900e8c4802079b11a2e88422289c3213eb4bf0d))
+* preserve shared layout on public routes ([af4cd14](https://github.com/Transport-for-the-North/vis-core/commit/af4cd14257aeb25e11845c2e6e15b526224185c8))
+* remove the single map's cursor listeners on cleanup ([d2b0b17](https://github.com/Transport-for-the-North/vis-core/commit/d2b0b1744240d131fb4b69a7500548b5ea8c8f8b))
+* route feature lookup paths by target side in dual maps ([899f924](https://github.com/Transport-for-the-North/vis-core/commit/899f9242899f265a3e5ca16064ee54b7e0027709))
+* skip hidden layers when resolving map hover features ([f54dbfc](https://github.com/Transport-for-the-North/vis-core/commit/f54dbfc769895208ed986ebc6bc265f8187b6356))
+* when no data occurs wipe the map. ([#374](https://github.com/Transport-for-the-North/vis-core/issues/374)) ([f3665b0](https://github.com/Transport-for-the-North/vis-core/commit/f3665b029cfc9a7d08d7f11083102a11b10946f6))
+* zone boundaries now stick after a filter change which changes layers. ([fd8bb8a](https://github.com/Transport-for-the-North/vis-core/commit/fd8bb8a61de2486c1d74ae9982b1dcba235a2b7a))
+* zone search and pan for prefixed zone tile paths and dual maps. ([f592d73](https://github.com/Transport-for-the-North/vis-core/commit/f592d73448b67b449a957acc566a584bbac7b84c))
+
+
+### Features
+
+* expose vis-core build info in devtools ([70a6b73](https://github.com/Transport-for-the-North/vis-core/commit/70a6b734a6520e3cab759d284bd4faf488ebdee2))
+* include vis-core build metadata in BaseApp ([7336cc7](https://github.com/Transport-for-the-North/vis-core/commit/7336cc7ac5e7909c1b30781514a7aa309841a2de))
+* **login:** make login logo and text configurable via appConfig ([2e03823](https://github.com/Transport-for-the-North/vis-core/commit/2e03823ca81853969adbda4c756efe76ea11d4ba))
+
+
+### Performance Improvements
+
+* coalesce single-map hover to one pass per animation frame ([cff9046](https://github.com/Transport-for-the-North/vis-core/commit/cff90466ed8658600251caac0b46d7095aca2675))
+* select dual-map zones via feature state instead of adding a layer ([d664326](https://github.com/Transport-for-the-North/vis-core/commit/d6643260012a5796a4f29dbac73d144e7269492e))
+* stop dual-map hover listeners piling up ([06de213](https://github.com/Transport-for-the-North/vis-core/commit/06de213538a4d46e553a74b3931052f89a01ae1c))
+
+# [0.16.0](https://github.com/Transport-for-the-North/vis-core/compare/v0.15.0...v0.16.0) (2026-11-19)
+
+
+### Features
+
+* release 0.16.0 ([8e13777](https://github.com/Transport-for-the-North/vis-core/commit/8e137771b631f6830cbec255617a26a162c4c667))
+
+# [0.15.0](https://github.com/Transport-for-the-North/vis-core/compare/v0.14.0...v0.15.0) (2026-10-26)
+
+
+### Bug Fixes
+
+* add clear bounds dispatch on side-by-side maps to counter stale values. ([66b21f0](https://github.com/Transport-for-the-North/vis-core/commit/66b21f003ff447ef743093235576934474059438))
+* cookie banner mobile/tablet amends ([c00c0b7](https://github.com/Transport-for-the-North/vis-core/commit/c00c0b7ad05aff9355c650afe674faf835c05329))
+* enforced 2x2 layout for small card rows and repaired fullscreen styles ([#352](https://github.com/Transport-for-the-North/vis-core/issues/352)) ([b600d6d](https://github.com/Transport-for-the-North/vis-core/commit/b600d6d941f10e69152d13a5d50ac30e90c8a000))
+* initialize empty filter state and set readiness on no-filter pages to prevent continuous loading loop in MapLayout ([#344](https://github.com/Transport-for-the-North/vis-core/issues/344)) ([8473c7f](https://github.com/Transport-for-the-North/vis-core/commit/8473c7fa57c0f34914b5da4b4381b710668bb9cd))
+* layer.missingParams block reinstated, as it was causing non-renders of visualisations on side-by-side. ([b6036c5](https://github.com/Transport-for-the-North/vis-core/commit/b6036c512a053751dcd31ee3041c366ed68fb8a8))
+* **map:** clean up responsive layout listeners on useMap unmount ([25b58fb](https://github.com/Transport-for-the-North/vis-core/commit/25b58fb5e2514dfd73ab99f0c062ee8776138907))
+* **map:** preserve application layers and replay feature state ([10a66dd](https://github.com/Transport-for-the-North/vis-core/commit/10a66dd55db25a000a2d8058f31a6bfe4592aeed))
+* **map:** prevent NaN in hex color inversion for dark mode ([25daff4](https://github.com/Transport-for-the-North/vis-core/commit/25daff4d4c76b492635b17e18242ef9de3c8d2b4))
+* mapReducer allows both-sides params for dual map parameterised layer ([6beb749](https://github.com/Transport-for-the-North/vis-core/commit/6beb749e43ab57838077f298bb186deaf02a6379))
+* **map:** retain explicit colour-scheme selections ([ada238c](https://github.com/Transport-for-the-North/vis-core/commit/ada238ceadfc683b6f55dcb29d53f5434a79415d))
+* only mark metadata filters ready for true no-filter pages ([#346](https://github.com/Transport-for-the-North/vis-core/issues/346)) ([e222a2a](https://github.com/Transport-for-the-North/vis-core/commit/e222a2a5f65017584a1c2dd1d9838c2fd77eebd2))
+* removed a hardcoded value and replaced with a token ([#337](https://github.com/Transport-for-the-North/vis-core/issues/337)) ([7462ad9](https://github.com/Transport-for-the-North/vis-core/commit/7462ad914a2a3bdb125e309e641de272ed3cd12d))
+* removed laptop logout padding, restore stretch for 7+ items, and… ([#338](https://github.com/Transport-for-the-North/vis-core/issues/338)) ([5e5174f](https://github.com/Transport-for-the-North/vis-core/commit/5e5174fd0d263056a6aad18d91e805ad7832808a))
+* **sidebar:** identify configured application map layers ([4d878a3](https://github.com/Transport-for-the-North/vis-core/commit/4d878a3e8def239c7bb2a07cff8d1d47f50112f4))
+* support AppContext policy link and footer manage-cookies reopen flow ([7669877](https://github.com/Transport-for-the-North/vis-core/commit/76698779aa4902cab2cde9de4507078adff41bd8))
+* update admin nav link and admin-only pages on login/logout ([443878f](https://github.com/Transport-for-the-North/vis-core/commit/443878f9faf7eaceb9ad1adf1d767e1b62618dd7))
+
+
+### Features
+
+* Add metadata and pre-submit slot to upload ([#343](https://github.com/Transport-for-the-North/vis-core/issues/343)) ([6c83126](https://github.com/Transport-for-the-North/vis-core/commit/6c8312680ab3ced62f90784be54719085713e205))
+* allow e.g. api/norms/vectortiles to search and pan to features. ([a608c6b](https://github.com/Transport-for-the-North/vis-core/commit/a608c6bb262abe464c0aee826889a310f9f4d53b))
+* allow for left/right visualisations to have individual endpoints. ([ff80f22](https://github.com/Transport-for-the-North/vis-core/commit/ff80f2268b0ce67592e39ca8ab308cc8924c5bca))
+* GeoJSON styling without matching tile layer ([#350](https://github.com/Transport-for-the-North/vis-core/issues/350)) ([af6532c](https://github.com/Transport-for-the-North/vis-core/commit/af6532c8aa6196e3d3ddd3b8ef88d85d43051123))
+* implemented app-wide cookie consent banner and separated analytics consent from ToU ([3a38752](https://github.com/Transport-for-the-North/vis-core/commit/3a38752b291976a89936116d6cb4c70ccd0b5e91))
+* **layers:** define boundary theme and opacity behaviour ([4dd5eee](https://github.com/Transport-for-the-North/vis-core/commit/4dd5eee903bc36c5dbb83b55737f8c371f3aa9ab))
+* **map:** add explicit light and dark base-map selection ([f34bd51](https://github.com/Transport-for-the-North/vis-core/commit/f34bd518640581b79100ec9114e3b6568794490a))
+* **map:** disable dark mode toggle by default in map layouts ([fc8cd49](https://github.com/Transport-for-the-North/vis-core/commit/fc8cd4924e3ff343ac4567cf75b54a1810f396b7))
+* **map:** support bold font layout policy for base-map place labels ([4df7fc5](https://github.com/Transport-for-the-North/vis-core/commit/4df7fc581dc10f53027c15c461d4bbc12a8c1415))
+* pan and centre for dual maps for zone filtering on side-by-side maps. ([45b0eef](https://github.com/Transport-for-the-North/vis-core/commit/45b0eef8c4a89944cef8a8c70b665054746abfe2))
+* refined cookie consent UX with a overlay ([6ea33cb](https://github.com/Transport-for-the-North/vis-core/commit/6ea33cbe502d7b2b9353d6c3764cdc51dfa37072))
+
 # [0.14.0](https://github.com/Transport-for-the-North/vis-core/compare/v0.13.0...v0.14.0) (2026-10-01)
 
 

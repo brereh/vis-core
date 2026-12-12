@@ -38,6 +38,7 @@ const ErrorHeader = styled.div`
 `;
 
 const ErrorTitle = styled.h2`
+  color: inherit;
   margin: 0 0 8px 0;
   font-size: 24px;
   font-weight: 600;
@@ -45,6 +46,7 @@ const ErrorTitle = styled.h2`
 `;
 
 const ErrorSubtitle = styled.p`
+  color: inherit;
   margin: 0;
   font-size: 16px;
   opacity: 0.95;
