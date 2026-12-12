@@ -203,6 +203,25 @@ describe("Test to render a CalloutVisualisationCard", () => {
     ]);
   });
 
+  it("keeps the docked layout's cards in config order when one first becomes visible", async () => {
+    const user = userEvent.setup();
+    const docked = { calloutSlot: null, setSelection: jest.fn() };
+
+    render(
+      <DockedLayoutContext.Provider value={docked}>
+        <MapContext.Provider value={mockMapContext}>
+          <VisualisationManager {...props} />
+        </MapContext.Provider>
+      </DockedLayoutContext.Provider>
+    );
+
+    await user.click(screen.getByRole("button", { name: "first visible: Test Card1" }));
+    expect(screen.getAllByTestId("callout-card-visualisation").map((el) => el.dataset.name)).toEqual([
+      "calloutCard",
+      "calloutCard1",
+    ]);
+  });
+
   it("tracks and clears updated card markers", async () => {
     const user = userEvent.setup();
 
