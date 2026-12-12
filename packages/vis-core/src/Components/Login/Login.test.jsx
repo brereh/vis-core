@@ -159,6 +159,21 @@ describe("Login component test", () => {
     expect(logo).toHaveAttribute("src", DEFAULT_LOGIN_LOGO_IMAGE);
     expect(screen.getByText("Only the text is custom.")).toBeInTheDocument();
   });
+
+  it("shows no logo when the app config sets loginLogoImage to false", () => {
+    useAuth.mockReturnValue({ loginAction: jest.fn() });
+
+    render(
+      <AppContext.Provider value={{ loginLogoImage: false, loginText: "Sign in to the tool." }}>
+        <BrowserRouter>
+          <Login />
+        </BrowserRouter>
+      </AppContext.Provider>
+    );
+
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    expect(screen.getByText("Sign in to the tool.")).toBeInTheDocument();
+  });
 });
 describe("Login one-time code step", () => {
   const mfaRequired = () =>

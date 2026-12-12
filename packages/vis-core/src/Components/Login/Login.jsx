@@ -15,7 +15,9 @@ const DEFAULT_LOGIN_TEXT = 'Log in to Transport for the North to continue to the
 /**
  * Login page.
  * The logo, its alt text and the intro text can be set in the app config with
- * `loginLogoImage`, `loginLogoAlt` and `loginText`; each falls back to the TfN default.
+ * `loginLogoImage`, `loginLogoAlt` and `loginText`; each falls back to the TfN default, and
+ * `loginLogoImage: false` shows no logo. Button colours follow `--login-button-bg` and
+ * `--login-button-hover-bg` where the host sets them.
  */
 export const Login = () => {
     const [username, setUsername] = useState('');
@@ -29,7 +31,10 @@ export const Login = () => {
     const navigate = useNavigate();
     const { loginAction } = useAuth();
     const appContext = useContext(AppContext);
-    const logoImage = appContext?.loginLogoImage || DEFAULT_LOGIN_LOGO_IMAGE;
+    // `loginLogoImage: false` shows no logo; any other falsy value falls back to the TfN logo.
+    const logoImage = appContext?.loginLogoImage === false
+        ? null
+        : appContext?.loginLogoImage || DEFAULT_LOGIN_LOGO_IMAGE;
     const logoAlt = appContext?.loginLogoAlt || DEFAULT_LOGIN_LOGO_ALT;
     const loginText = appContext?.loginText || DEFAULT_LOGIN_TEXT;
 
@@ -106,7 +111,7 @@ export const Login = () => {
     return (
         <div className="login-container">
             <div className="login-box">
-                <img src={logoImage} alt={logoAlt} className="login-logo" />
+                {logoImage && <img src={logoImage} alt={logoAlt} className="login-logo" />}
                 {step === 'otp' ? (
                     <>
                         <h2>Enter your code</h2>
