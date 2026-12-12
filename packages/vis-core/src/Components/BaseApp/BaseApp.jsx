@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useContext } from "react";
 import { Routes, Route, useLocation } from "react-router-dom";
-import { ThemeProvider, createGlobalStyle } from "styled-components";
+import { ThemeProvider, createGlobalStyle, css } from "styled-components";
 import { PageSwitch } from "Components/PageSwitch";
 import { HomePage } from "Components/HomePage";
 import { Navbar } from "Components/Navbar";
@@ -19,7 +19,9 @@ import { brandTokens, mergeThemeWithBrandDefaults } from "../../defaults";
 import { errorActionTypes } from "../../reducers";
 import { composeHOCs, withRoleValidation, withTermsOfUse, withWarning } from "hocs";
 
-const BrandGlobalStyles = createGlobalStyle`
+// TfN's brand font. Apps that don't ship it set `brandFonts: false` in their theme, so the
+// browser never requests the files (a missing file is answered with index.html and fails).
+const brandFontFaces = css`
   @font-face {
     font-family: "Korto";
     src: url("/fonts/Korto-Medium.otf") format("opentype");
@@ -35,6 +37,10 @@ const BrandGlobalStyles = createGlobalStyle`
     font-style: normal;
     font-display: swap;
   }
+`;
+
+const BrandGlobalStyles = createGlobalStyle`
+  ${({ theme }) => (theme?.brandFonts === false ? "" : brandFontFaces)}
 
   :root {
     --app-navbar-height: 75px;
