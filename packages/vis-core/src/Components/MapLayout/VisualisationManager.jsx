@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollableContainer } from "Components/ScrollableContainer";
 import { MapVisualisation } from "./MapVisualisation";
 import { CalloutCardVisualisation } from "./CalloutCards/CalloutCardVisualisation";
 import { FullScreenCalloutCardVisualisation } from "./CalloutCards/FullScreenCalloutCardVisualisation";
 import { BaseCalloutCardVisualisation } from "./CalloutCards/BaseCalloutCardVisualisation";
 import { useDockedLayoutContext } from "contexts/DockedLayoutContext";
+import { PageContext } from "contexts/PageContext";
 
 const UPDATE_MARKER_TIMEOUT_MS = 2800;
 
@@ -49,9 +50,17 @@ export const VisualisationManager = ({
   // Convert visualisationConfigs object to an array of entries
   const visualisationEntries = Object.entries(visualisationConfigs);
   // Separate visualizations by type
-  const calloutCardVisualisations = visualisationEntries.filter(
-    ([_, config]) => config.type === "calloutCard"
-  );
+  // Cards follow the page config's order. Visualisations reach map state in the order their
+  // set-up finishes, which can differ from the config.
+  const pageContext = useContext(PageContext);
+  const configOrder = (pageContext?.config?.visualisations ?? []).map((v) => v.name);
+  const configIndex = (name) => {
+    const i = configOrder.indexOf(name);
+    return i === -1 ? Number.MAX_SAFE_INTEGER : i;
+  };
+  const calloutCardVisualisations = visualisationEntries
+    .filter(([_, config]) => config.type === "calloutCard")
+    .sort(([a], [b]) => configIndex(a) - configIndex(b));
 
   const mapVisualisations = visualisationEntries.filter(
     ([_, config]) =>
@@ -103,19 +112,21 @@ export const VisualisationManager = ({
   }, []);
 
   /**
-   * Moves a card once, when it first becomes visible with real data.
+   * Moves a card once, when it first becomes visible with real data (not in the docked layout).
    * Later data updates are surfaced as update markers instead of reordering.
    *
    * @param {string} name - Visualisation/card identifier.
    */
+  // The docked layout lists cards in a fixed column, so they keep the page config's order there.
+  const isDockedLayout = useDockedLayoutContext() != null;
   const handleCardFirstVisible = useCallback(
     (name) => {
       if (firstVisibleCardsRef.current.has(name)) return;
 
       firstVisibleCardsRef.current.add(name);
-      moveCardToTop(name);
+      if (!isDockedLayout) moveCardToTop(name);
     },
-    [moveCardToTop]
+    [moveCardToTop, isDockedLayout]
   );
 
   /**
