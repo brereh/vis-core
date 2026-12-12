@@ -168,6 +168,12 @@ export const CookieBanner = () => {
     setIsOpen(false);
   };
 
+  // Apps that load no analytics set `showCookieBanner: false`: there is nothing to consent to.
+  // Clarity consent still defaults to denied above.
+  if (appContext?.showCookieBanner === false) {
+    return null;
+  }
+
   return (
     <>
       {isOpen && (
